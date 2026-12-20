@@ -7,9 +7,9 @@ GitHub 那边 0 点轮只出 24 小时口径的图，周图（窗口 = 上周一
 没人出 —— 所以这条流水线自己在 Gitee 上现画现发：
 
     1. 代码从代码仓干净检出（流水线就挂在 yosomite/douyin-tag-monitor 上）；
-       快照由 GitHub 的 gitee-data.yml 每小时推到**同仓 data 分支**，本脚本
-       WEEK_DATA_REF=data 时从那儿取（约 1MB，一次 fetch）——同仓免密，
-       不依赖跨仓权限；快照没到就轮询，最多等 --wait-min 分钟；
+       快照走 WEEK_DATA_URL：从 GitHub 公开镜像下三份 .json.gz（免密；
+       Gitee 镜像没有 git，data 分支那条路 2026-12-20 起已停推）；
+       快照没到就轮询，最多等 --wait-min 分钟；
     2. combine_charts 按整周窗口现画两张分类图；
     3. 发到 3 个小组（帖子 = 女明星 + 男明星，女在前，女明星图先传）。
 
@@ -66,10 +66,10 @@ WEEK_TPL = "{md} 部分明星dsp平台 / note平台增长"
 # 比整周干等强 —— 所以终点比对留 30 分钟余量。
 END_SLACK = 1800
 
-# 流水线跑在代码仓（yosomite/douyin-tag-monitor）上，快照不在代码仓 main 里：
-# GitHub 的 gitee-data.yml 每小时把两份快照推到**同仓的 data 分支**（与数据仓
-# 同源、但构建机免密可取）。设 WEEK_DATA_REF=data 即走这条；不设则沿用
-# git_sync（旧路径：快照就在 main 里）。
+# 旧的后备路径：设 WEEK_DATA_REF=data 时会 `git fetch origin data` 从同仓 data
+# 分支取快照。2026-12-20 起 gitee-data.yml 已停推该分支（每小时全量快照把代码仓
+# 撑到 868MB，触了 Gitee 80% 体积告警），流水线也不再挂这个变量，现在只走
+# WEEK_DATA_URL（下面）；不设 DATA_URL 时才退回旧 git_sync（快照在 main 里）。
 DATA_REF = os.environ.get("WEEK_DATA_REF", "").strip()
 
 # 2026-11-30 补的路：Gitee 构建镜像里没有 git（fetch 一直失败、白等 40 分钟），

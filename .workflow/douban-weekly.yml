@@ -11,7 +11,9 @@
 #   `git fetch origin data` 死等 12 分钟后被人工取消）。
 #   ★三份都要：xhs_topic_discuss.json.gz（App 讨论轮次）缺了，周图note平台列
 #   会整列退回「笔记」——11-30 首发周帖就是这么错的（本机预览讨论、发出去笔记）。
-#   gitee-data.yml 推的同仓 data 分支（WEEK_DATA_REF）只当有 git 环境的后备。
+#   2026-12-20 起不再挂 WEEK_DATA_REF：同仓 data 分支没人再推了（每小时一条全量
+#   快照把代码仓撑到 868MB，已触发 Gitee 80% 体积告警），构建机没 git 它也从来
+#   没跑通过，只用 URL 主路。
 #
 # 发什么：女明星 + 男明星的整周分类图（窗口 = 上周一 0 点 → 本周一 0 点），
 #   发到 3 个小组；周图在流水线里现画（GitHub 0 点轮只出 24 小时口径的图）。
@@ -50,8 +52,8 @@ stages:
           # 小组仍走 ref 变量优先（DOUBAN_GROUP 没变）；
           # 环境变量只挂在这一条命令上，不依赖跨命令 export 是否保留
           # WEEK_DATA_URL：Gitee 构建镜像没有 git，快照直接从 GitHub 公开镜像下
-          #（免密、不占任何仓权限）；WEEK_DATA_REF 只在有 git 的环境里当后备。
-          - DOUBAN_COOKIE="${DOUBAN_COOKIE:?请在流水线变量里配置 DOUBAN_COOKIE}" DOUBAN_GROUP="${DOUBAN_GROUP:-735864,664827,751504}" WEEK_DATA_URL="https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/history.json.gz,https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/xhs_history.json.gz,https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/xhs_topic_discuss.json.gz" WEEK_DATA_REF=data python douban_weekly.py --wait-min 25
+          #（免密、不占任何仓权限）；不挂 WEEK_DATA_REF（构建机没 git，见文件头）。
+          - DOUBAN_COOKIE="${DOUBAN_COOKIE:?请在流水线变量里配置 DOUBAN_COOKIE}" DOUBAN_GROUP="${DOUBAN_GROUP:-735864,664827,751504}" WEEK_DATA_URL="https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/history.json.gz,https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/xhs_history.json.gz,https://raw.githubusercontent.com/santady/pulse-atlas-data/mirror/data/xhs_topic_discuss.json.gz" python douban_weekly.py --wait-min 25
         strategy:
           retry: "0"
           resource:

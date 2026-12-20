@@ -8,6 +8,12 @@ name: 数据同步
 # （yosomite/douyin-tag-monitor）。周帖流水线挂在代码仓上跑（额度在 yosomite），
 # 构建机只对本仓有凭据 —— 快照放同仓 data 分支，流水线 fetch 本仓即可，
 # 不需要任何跨仓密钥。
+#
+# 2026-12-20 去掉这一步：每小时一条无父提交的全量快照（~2.3MiB），旧提交永远
+# 不可达但占着仓库对象，代码仓体积每小时涨 ~1.7MB（868MB / 819MB 已触发 80%
+# 告警，再涨就要顶到 1GB 配额）。而 Gitee Go 构建镜像里没有 git，这条后备
+# 取数路径在云端一次也没跑通过；周帖流水线实际走 WEEK_DATA_URL（GitHub 公开
+# 镜像 + jsDelivr 兜底），所以停推，代码仓不再被它撑大。
 on:
   workflow_run:
     workflows: ["主题采集任务"]
@@ -96,36 +102,4 @@ jobs:
             fi
           done
           echo "::error::Gitee 数据仓库连续 3 次推送失败"
-          exit 1
-
-      # 周帖流水线跑在代码仓上，只对本仓有 git 凭据：快照放同仓 data 分支，
-      # 构建时 `git fetch origin data` 一次取走（约 1MB）。失败不拖垮主同步。
-      - name: 推快照到代码仓 data 分支（周帖流水线同仓取数）
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitee_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          rm -rf /tmp/code-data
-          git init -q /tmp/code-data
-          cd /tmp/code-data
-          git checkout -q --orphan data
-          cp /tmp/pwa-data/data/history.json.gz .
-          cp /tmp/pwa-data/data/xhs_history.json.gz .
-          cp /tmp/pwa-data/data/xhs_topic_discuss.json.gz .
-          git add history.json.gz xhs_history.json.gz xhs_topic_discuss.json.gz
-          git -c user.name='santady' \
-              -c user.email='santady@users.noreply.github.com' \
-              commit -q -m "快照 $(date -u +'%Y-%m-%d %H:%M UTC')"
-          git remote add origin git@gitee.com:yosomite/douyin-tag-monitor.git
-          for i in 1 2 3; do
-            if git push -q --force origin HEAD:refs/heads/data; then
-              echo "代码仓 data 分支已更新：$(date -u +%H:%M:%S)"
-              exit 0
-            fi
-            if [ "$i" -lt 3 ]; then
-              echo "::warning::data 分支第 $i 次推送失败，20 秒后重试"
-              sleep 20
-            fi
-          done
-          echo "::error::代码仓 data 分支连续 3 次推送失败"
           exit 1
