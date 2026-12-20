@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""离线执行 monitor.yml 的同步 Bash：仅标准库 + Bash，不联网、不采集、不推送。
+"""离线自检：monitor.yml 的提交/同步 Bash 与代码镜像工作流的推送方式。
+
+2026-12-20 起 monitor.yml 不再包含 Gitee 代码镜像步骤（那份工作归独立的
+gitee-code-sync.yml「代码镜像」工作流），这里只验证：
+
+1. 提交数据快照与报表（commit_data）：
+   fetch（带重试）→ python 并集合并 → 分支落后时 reset --soft 到 origin/main
+   → 用并集后的工作区重新落提交 → push（带重试）→ 再 fetch 确认后才导出 SHA。
+2. 流程失败告警只在 failure() 时触发。
+3. gitee-code-sync.yml 保持「单提交快照」推送（不再推整条历史）。
 
 从实际工作流提取脚本和条件；假 git 模拟本地/远端 SHA、冲突和传输失败。
 所有副作用限于临时目录，清空命令搜索路径，python/git/sleep 均由函数替身接管。
 运行：python tools/selftest_workflow_sync.py（Windows 需要 Git Bash）。
-
-2026-12-19 起提交步骤不再 `git pull --rebase`（讨论数快照是 gzip 二进制，两边都改
-必然冲突）：改为 fetch（带重试）→ python 并集合并 → 分支落后时 reset --soft 到
-origin/main → 用并集后的工作区重新落提交 → push（带重试）→ 再 fetch 确认。
 """
 import ast
-import itertools
 import os
 from pathlib import Path
 import re
@@ -21,7 +25,9 @@ import tempfile
 import unittest
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/monitor.yml"
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
+WORKFLOW = WORKFLOWS / "monitor.yml"
+CODE_MIRROR = WORKFLOWS / "gitee-code-sync.yml"
 OLD, REMOTE, LOCAL, REBASED, ADVANCED = (c * 40 for c in "abcde")
 REWRITTEN = "f" * 40
 
@@ -62,14 +68,6 @@ def condition(expression, *, failed=False, cancelled=False, **values):
     for name, value in {"failure": failed, "cancelled": cancelled,
                         "success": not failed and not cancelled, "always": True}.items():
         expression = expression.replace(name + "()", repr(value))
-    bindings = {}
-
-    def bind(match):
-        key = "value_" + str(len(bindings))
-        bindings[key] = values[match.group()]
-        return key
-
-    expression = re.sub(r"steps\.\w+\.(?:outputs\.\w+|outcome|conclusion)", bind, expression)
     expression = expression.replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression).strip()
     tree = ast.parse(expression, mode="eval")
@@ -77,7 +75,7 @@ def condition(expression, *, failed=False, cancelled=False, **values):
                ast.Compare, ast.Eq, ast.NotEq, ast.Name, ast.Load, ast.Constant)
     if any(not isinstance(node, allowed) for node in ast.walk(tree)):
         raise ValueError("Unsupported Actions condition: " + expression)
-    return bool(eval(compile(tree, "<workflow condition>", "eval"), {"__builtins__": {}}, bindings))
+    return bool(eval(compile(tree, "<workflow condition>", "eval"), {"__builtins__": {}}, {}))
 
 
 FAKE_SHELL = r'''
@@ -93,12 +91,11 @@ PUSH_COUNT=0
 COMMITTED=0
 PUSHED=0
 PUSHED_SHA=
-MIRROR_ATTEMPTS=0
 trace() {
   { printf '%s' "$1"; shift; printf '\t%s' "$@"; printf '\n'; } >> "$TEST_LOG"
 }
 git() {
-  if [[ "${1:-}" == -c ]]; then shift 2; fi
+  if [[ "${1:-}" == "-c" ]]; then shift 2; fi
   trace git "$@"
   case "$1" in
     config|add|remote) return 0 ;;
@@ -121,7 +118,6 @@ git() {
     reset)
       [[ "$*" == 'reset --soft origin/main' ]] || return 97
       # --soft：工作区/暂存区保留，只把分支挪到 origin/main 顶端。
-      # 若此时尚未 commit（重放上一轮已提交的内容），HEAD 就是 origin/main 的 SHA。
       HEAD_SHA=$TRACKING_SHA
       ;;
     diff)
@@ -137,18 +133,12 @@ git() {
       HEAD_SHA=cccccccccccccccccccccccccccccccccccccccc
       ;;
     push)
-      if [[ "$*" == 'push origin HEAD:main' ]]; then
-        PUSH_COUNT=$((PUSH_COUNT + 1))
-        if [[ "$PUSH_COUNT" -le "${TEST_FAIL_PUSH:-0}" ]]; then return 44; fi
-        REMOTE_SHA=$HEAD_SHA
-        PUSHED=1
-        PUSHED_SHA=$HEAD_SHA
-      elif [[ "${2:-} ${3:-} ${4:-}" == '--progress --force gitee' && "$#" == 5 ]]; then
-        MIRROR_ATTEMPTS=$((MIRROR_ATTEMPTS + 1))
-        if [[ "$MIRROR_ATTEMPTS" -le "${TEST_MIRROR_FAILURES:-0}" ]]; then return 45; fi
-      else
-        return 97
-      fi
+      [[ "$*" == 'push origin HEAD:main' ]] || return 97
+      PUSH_COUNT=$((PUSH_COUNT + 1))
+      if [[ "$PUSH_COUNT" -le "${TEST_FAIL_PUSH:-0}" ]]; then return 44; fi
+      REMOTE_SHA=$HEAD_SHA
+      PUSHED=1
+      PUSHED_SHA=$HEAD_SHA
       ;;
     rev-parse)
       [[ "$*" == 'rev-parse --verify refs/remotes/origin/main^{commit}' ]] || return 97
@@ -178,15 +168,6 @@ python() {
   return "${TEST_MERGE_RC:-0}"
 }
 sleep() { trace sleep "$@"; }
-install() {
-  trace install "$@"
-  # 离线替身：只模拟 `install -m 700 -d <dir>` 的建目录副作用。
-  if [[ "${1:-}" == "-m" && "${3:-}" == "-d" ]]; then
-    /usr/bin/mkdir -p "${4:-}"
-  fi
-  return 0
-}
-chmod() { trace chmod "$@"; return 0; }
 date() { printf '2026-11-12 00:00 UTC\n'; }
 paste() {
   local names='' line
@@ -204,7 +185,6 @@ class WorkflowSyncTest(unittest.TestCase):
             raise RuntimeError("Bash is required (use Git Bash on Windows)")
         cls.steps = load_steps()
         cls.commit = cls.by_id("commit_data")
-        cls.mirror = cls.by_id("sync_gitee")
         cls.alert = next(s for s in cls.steps if s["name"] == "流程失败告警")
 
     @classmethod
@@ -222,9 +202,7 @@ class WorkflowSyncTest(unittest.TestCase):
             env = {k: v for k, v in os.environ.items()
                    if k.upper() in {"SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
             env.update({"HOME": root.as_posix(), "PATH": "", "LC_ALL": "C.UTF-8",
-                        "TEST_LOG": log.as_posix(), "GITHUB_OUTPUT": output.as_posix(),
-                        "GITEE_SSH_KEY": "offline-placeholder", "SYNCED_SHA": REBASED,
-                        "SYNC_GITEE_CODE": "true"})
+                        "TEST_LOG": log.as_posix(), "GITHUB_OUTPUT": output.as_posix()})
             env.update({k: str(v) for k, v in overrides.items()})
             result = subprocess.run(
                 [self.bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-s"],
@@ -233,18 +211,6 @@ class WorkflowSyncTest(unittest.TestCase):
             calls = [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
             outputs = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines()) if output.exists() else {}
             return result, calls, outputs
-
-    def mirror_allowed(self, outcome, sha, **status):
-        return condition(self.mirror["if"], **status, **{
-            "steps.commit_data.outcome": outcome,
-            "steps.commit_data.conclusion": outcome,
-            "steps.commit_data.outputs.synced_sha": sha})
-
-    def alert_allowed(self, outcome, **status):
-        return condition(self.alert["if"], **status, **{
-            "steps.sync_gitee.outcome": outcome,
-            # continue-on-error: true 的实际 conclusion，即使原始 outcome 失败。
-            "steps.sync_gitee.conclusion": "success" if outcome == "failure" else outcome})
 
     def test_success_resets_onto_latest_remote_and_confirms_sha(self):
         # 检出的是旧 SHA（aaa），远端已前进到 bbb：合并并集后 reset --soft，重新落提交。
@@ -264,11 +230,6 @@ class WorkflowSyncTest(unittest.TestCase):
                         calls.index(["git", "merge-base", "--is-ancestor", "HEAD", LOCAL]))
         self.assertEqual([c for c in calls if c[:2] == ["git", "fetch"]],
                          [["git", "fetch", "origin", "main"], ["git", "fetch", "origin", "main"]])
-        self.assertTrue(self.mirror_allowed("success", outputs["synced_sha"]))
-        mirrored, mirror_calls, _ = self.run_script(self.mirror, SYNCED_SHA=outputs["synced_sha"])
-        self.assertEqual(mirrored.returncode, 0, mirrored.stderr)
-        self.assertEqual([c for c in mirror_calls if c[:2] == ["git", "push"]],
-                         [["git", "push", "--progress", "--force", "gitee", LOCAL + ":refs/heads/main"]])
 
     def test_no_changes_still_syncs_ahead_remote(self):
         result, calls, outputs = self.run_script(self.commit, TEST_CHANGED=0)
@@ -277,9 +238,6 @@ class WorkflowSyncTest(unittest.TestCase):
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in calls))
         self.assertIn(["git", "reset", "--soft", "origin/main"], calls)
         self.assertIn(["git", "push", "origin", "HEAD:main"], calls)
-        mirrored, mirror_calls, _ = self.run_script(self.mirror, SYNCED_SHA=outputs["synced_sha"])
-        self.assertEqual(mirrored.returncode, 0, mirrored.stderr)
-        self.assertIn(["git", "push", "--progress", "--force", "gitee", REMOTE + ":refs/heads/main"], mirror_calls)
 
     def test_same_base_skips_reset(self):
         # 检出的就是远端最新（aaa == origin/main）：不需要 reset，合并不改历史。
@@ -322,8 +280,6 @@ class WorkflowSyncTest(unittest.TestCase):
                 result, calls, outputs = self.run_script(self.commit, **case)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertEqual(outputs, {})
-                self.assertFalse(self.mirror_allowed("failure", outputs.get("synced_sha", ""), failed=True))
-                self.assertTrue(self.alert_allowed("skipped", failed=True))
                 pushes = [c for c in calls if c[:2] == ["git", "push"]]
                 if case.get("TEST_FAIL_FETCH"):
                     # 3 次 fetch 全挂：不合并、不提交、不推送。
@@ -351,51 +307,29 @@ class WorkflowSyncTest(unittest.TestCase):
                     self.assertEqual(len(pushes), 1)
                     self.assertIn("::error::", result.stdout)
 
-    def test_mirror_bounded_retries_and_failure_alert(self):
-        for failures in (0, 1, 2, 3):
-            with self.subTest(failures=failures):
-                result, calls, _ = self.run_script(self.mirror, TEST_MIRROR_FAILURES=failures)
-                expected = []
-                for attempt in range(min(failures + 1, 3)):
-                    if attempt:
-                        expected.append(["sleep", "20"])
-                    expected.append(["git", "push", "--progress", "--force", "gitee", REBASED + ":refs/heads/main"])
-                self.assertEqual([c for c in calls if c[:2] == ["git", "push"] or c[0] == "sleep"], expected)
-                self.assertEqual(result.returncode == 0, failures < 3, result.stdout + result.stderr)
-                outcome = "failure" if result.returncode else "success"
-                self.assertEqual(self.alert_allowed(outcome, failed=False), failures == 3)
-                if failures == 3:
-                    self.assertIn("::error::", result.stdout)
-
-    def test_invalid_mirror_sha_never_pushes(self):
-        for sha in ("", "HEAD", "a" * 39, "a" * 41, "g" * 40, REBASED + ":other", "$(git push origin HEAD)"):
-            with self.subTest(sha=sha):
-                result, calls, _ = self.run_script(self.mirror, SYNCED_SHA=sha)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(calls, [])
-                self.assertIn("::error::", result.stdout)
-
-    def test_missing_mirror_ssh_key_keeps_existing_skip(self):
-        result, calls, _ = self.run_script(self.mirror, GITEE_SSH_KEY="")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, [])
-        self.assertIn("::warning::", result.stdout)
-
     def test_workflow_gates_and_wiring(self):
-        self.assertEqual(self.mirror["continue-on-error"], "true")
         self.assertNotEqual(self.commit.get("continue-on-error"), "true")
-        self.assertEqual(self.mirror["env"]["SYNCED_SHA"], "${{ steps.commit_data.outputs.synced_sha }}")
-        self.assertLess(self.steps.index(self.commit), self.steps.index(self.mirror))
-        self.assertLess(self.steps.index(self.mirror), self.steps.index(self.alert))
+        self.assertLess(self.steps.index(self.commit), self.steps.index(self.alert))
         self.assertTrue(any(s.get("run") == "python tools/selftest_workflow_sync.py" for s in self.steps))
-        for outcome, sha, cancelled, failed in itertools.product(
-                ("success", "failure", "skipped", "cancelled"), ("", REBASED), (False, True), (False, True)):
-            with self.subTest(outcome=outcome, sha=sha, cancelled=cancelled, failed=failed):
-                self.assertEqual(self.mirror_allowed(outcome, sha, cancelled=cancelled, failed=failed),
-                                 not cancelled and outcome == "success" and bool(sha))
-                self.assertEqual(self.alert_allowed(outcome, failed=failed), failed or outcome == "failure")
+        # monitor.yml 不再包含 Gitee 代码镜像步骤（归 gitee-code-sync.yml）。
+        self.assertFalse(any(s.get("id") == "sync_gitee" for s in self.steps))
+        self.assertNotIn("sync_gitee", WORKFLOW.read_text(encoding="utf-8"))
+        for failed, cancelled in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(failed=failed, cancelled=cancelled):
+                self.assertEqual(condition(self.alert["if"], failed=failed, cancelled=cancelled), failed)
         self.assertTrue(condition(self.commit["if"], failed=True))
         self.assertFalse(condition(self.commit["if"], cancelled=True))
+
+    def test_code_mirror_pushes_single_snapshot(self):
+        text = CODE_MIRROR.read_text(encoding="utf-8")
+        # 单提交快照：浅检出 + orphan 提交 + 强推 + 每次尝试都有超时保护。
+        self.assertIn("fetch-depth: 1", text)
+        self.assertIn("checkout --orphan", text)
+        self.assertIn("push --progress --force gitee HEAD:refs/heads/main", text)
+        self.assertIn("timeout 900", text)
+        self.assertIn("fetch -q --depth 1 gitee main", text)
+        self.assertNotIn("pull --rebase", text)
+        self.assertIn("workflow_dispatch:", text)
 
 
 if __name__ == "__main__":

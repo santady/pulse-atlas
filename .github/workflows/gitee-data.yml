@@ -25,7 +25,10 @@ jobs:
   sync:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # Gitee 的 git-receive 服务端处理通常 2–3 分钟，慢的时候单次推送要 7–8 分钟以上
+    #（2026-12-19/20 多轮卡在 8 分钟超时被取消），放宽到 20 分钟。下一轮触发时 concurrency
+    # 会取消还没跑完的这轮，不会堆积。
+    timeout-minutes: 20
     steps:
       - name: 检出 PWA 数据镜像
         run: |

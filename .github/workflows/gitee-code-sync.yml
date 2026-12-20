@@ -1,6 +1,14 @@
 name: 代码镜像
 
-# 把 GitHub main 镜像到代码仓 yosomite/douyin-tag-monitor（流水线跑在上面）。
+# 把 GitHub main 的当前快照镜像到 Gitee 代码仓 yosomite/douyin-tag-monitor
+#（Gitee Go 周帖流水线挂在上面，每次从 main 取最新代码）。
+#
+# 2026-12-20：改成「单提交快照」推送。以前推整条历史（160 个对象、~60MB），Gitee
+# 接收端慢的时候只有十几 KiB/s，8 分钟超时直接被取消（12-15 / 12-16 三次全挂，
+# 代码仓一直停在 12-11 的旧代码）。Gitee Go 本来就是浅检出，只读 HEAD 的代码树，
+# 不需要父提交历史。
+# 推之前先浅拉一下 Gitee 当前的 main：git 只发「远端没有的对象」，实测整份 ~14MB，
+# 拉过之后 ~1MB（只发送这几天改动的文件）。
 #
 # 2026-12-16：SSH 推送在 runner 上会挂到超时，改为优先走 HTTPS + 令牌，
 # 失败再退回 SSH（两个凭据都在仓库 Secrets 里）。
@@ -17,11 +25,11 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: 推送到 Gitee 代码仓
         env:
@@ -29,45 +37,55 @@ jobs:
           GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
         run: |
           set -euo pipefail
+          SRC=$(git rev-parse --short HEAD)
+          # 把当前代码树落成「无父提交」的快照提交，内容与 GitHub main 完全一致
+          git checkout --orphan gitee-sync
+          git add -A
+          git -c user.name='santady' -c user.email='santady@users.noreply.github.com' \
+              commit -q -m "代码同步 main@$SRC $(date -u +'%Y-%m-%d %H:%M UTC')"
+          echo "推送 $SRC → yosomite/douyin-tag-monitor main（单提交快照，$(git ls-files | wc -l) 个文件）"
+
           git remote add gitee https://gitee.com/yosomite/douyin-tag-monitor.git
-          echo "推送 $(git rev-parse --short HEAD) → yosomite/douyin-tag-monitor main"
+          PUSHED=0
 
           if [ -n "${GITEE_TOKEN:-}" ]; then
             AUTH=$(printf 'yosomite:%s' "$GITEE_TOKEN" | base64 -w0)
-            for i in 1 2 3; do
-              if git -c "http.extraheader=Authorization: Basic $AUTH" \
-                   push --progress --force gitee HEAD:refs/heads/main; then
-                echo "HTTPS 推送成功：$(date -u +%H:%M:%S)"
-                exit 0
-              fi
-              if [ "$i" -lt 3 ]; then
-                echo "::warning::HTTPS 第 $i 次失败，20 秒后重试"
-                sleep 20
-              fi
-            done
-            echo "::warning::HTTPS 推送连续失败，改用 SSH"
+            # 浅拉 Gitee 当前 main 作为「远端已有对象」的底，push 只发差量；拉不到就整份发
+            timeout 240 git -c "http.extraheader=Authorization: Basic $AUTH" \
+                fetch -q --depth 1 gitee main:refs/remotes/gitee/main 2>/dev/null \
+              || echo "::warning::浅拉 Gitee 当前 main 失败，本轮整份发送"
+            echo "HTTPS push start: $(date -u +'%H:%M:%S')"
+            if timeout 900 git -c "http.extraheader=Authorization: Basic $AUTH" \
+                push --progress --force gitee HEAD:refs/heads/main; then
+              echo "HTTPS 推送成功：$(date -u +'%H:%M:%S')"
+              PUSHED=1
+            else
+              echo "::warning::HTTPS 推送失败，改用 SSH"
+            fi
           else
             echo "::warning::没有 GITEE_TOKEN，直接走 SSH"
           fi
 
-          if [ -z "${GITEE_SSH_KEY:-}" ]; then
-            echo "::error::HTTPS 与 SSH 都没有可用凭据"
+          if [ "$PUSHED" != "1" ]; then
+            if [ -z "${GITEE_SSH_KEY:-}" ]; then
+              echo "::error::HTTPS 与 SSH 都没有可用凭据"
+              exit 1
+            fi
+            install -m 700 -d ~/.ssh
+            printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/gitee_deploy
+            chmod 600 ~/.ssh/gitee_deploy
+            export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitee_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+            git remote set-url gitee git@gitee.com:yosomite/douyin-tag-monitor.git
+            timeout 240 git fetch -q --depth 1 gitee main:refs/remotes/gitee/main 2>/dev/null \
+              || echo "::warning::浅拉 Gitee 当前 main 失败，本轮整份发送"
+            echo "SSH push start: $(date -u +'%H:%M:%S')"
+            if timeout 900 git push --progress --force gitee HEAD:refs/heads/main; then
+              echo "SSH 推送成功：$(date -u +'%H:%M:%S')"
+              PUSHED=1
+            fi
+          fi
+
+          if [ "$PUSHED" != "1" ]; then
+            echo "::error::Gitee 代码仓推送失败（HTTPS 与 SSH 都没成）"
             exit 1
           fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/gitee_deploy
-          chmod 600 ~/.ssh/gitee_deploy
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitee_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-          git remote set-url gitee git@gitee.com:yosomite/douyin-tag-monitor.git
-          for i in 1 2 3; do
-            if git push --progress --force gitee HEAD:refs/heads/main; then
-              echo "SSH 推送成功：$(date -u +%H:%M:%S)"
-              exit 0
-            fi
-            if [ "$i" -lt 3 ]; then
-              echo "::warning::SSH 第 $i 次失败，20 秒后重试"
-              sleep 20
-            fi
-          done
-          echo "::error::Gitee 代码仓连续 3 次推送失败"
-          exit 1

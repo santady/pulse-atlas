@@ -21,11 +21,6 @@ on:
         required: false
         default: false
         type: boolean
-      sync_gitee_code:
-        description: '手动同步代码到 Gitee 代码仓库；常规轮不再同步 Gitee 代码仓库'
-        required: false
-        default: false
-        type: boolean
       seed_full_archive:
         description: '一次性：从代码仓库历史恢复全量归档（迁移完成后关闭）'
         required: false
@@ -52,8 +47,9 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
         with:
-          # 末尾要把整条历史推到 Gitee，浅克隆推不干净，这里取全量。
-          # 代价是每轮多拉 ~114MB（.git 里主要是历史字体），几十秒，可接受。
+          # 全量历史：一次性迁移步骤（seed_full_archive）要读；浅克隆也会让提交步骤里的
+          # merge-base --is-ancestor 判断失真。代码推 Gitee 已归独立工作流「代码镜像」
+          #（gitee-code-sync.yml），这里不再承担镜像。
           fetch-depth: 0
 
       - name: 准备 Python
@@ -442,61 +438,8 @@ jobs:
           echo "::error::PWA 数据镜像连续 3 次推送失败"
           exit 1
 
-      # ---- 单向镜像到 Gitee（代码仓库）----
-      # 2026-11-27 起代码仓库不再每小时同步；常规轮由独立的 gitee-data.yml
-      # 负责只推 15 天当前数据，避免 Gitee 服务端处理拖慢主监控流程。
-      # 代码变更后手动触发 workflow_dispatch 并勾选 sync_gitee_code；Gitee Go 恢复时
-      # 需要同时 clone 代码仓库和数据仓库。
-      # --force 的原因：Gitee 保存流水线配置时会写回一个提交，非强推会被拒；
-      #                 方向是单向的，GitHub 永远是权威源，强推不会丢东西。
-      # 用 yosomite 账号的个人 SSH 公钥（私钥放 GitHub Secret），避免在日志里出现令牌。
-      - name: 同步到 Gitee（代码仓库，仅手动）
-        id: sync_gitee
-        if: ${{ !cancelled() && steps.commit_data.outcome == 'success' && steps.commit_data.outputs.synced_sha != '' }}
-        continue-on-error: true
-        env:
-          GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
-          SYNCED_SHA: ${{ steps.commit_data.outputs.synced_sha }}
-          SYNC_GITEE_CODE: ${{ github.event.inputs.sync_gitee_code || 'false' }}
-        run: |
-          set -euo pipefail
-          if [ "${SYNC_GITEE_CODE:-false}" != "true" ]; then
-            echo "常规轮不同步 Gitee（数据由 gitee-data.yml 独立同步）"
-            exit 0
-          fi
-          if [[ ! "$SYNCED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::缺少有效的 GitHub 同步 SHA，禁止镜像"
-            exit 1
-          fi
-          if [ -z "$GITEE_SSH_KEY" ]; then
-            echo "::warning::没配 GITEE_SSH_KEY，跳过 Gitee 镜像"
-            exit 0
-          fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/gitee_deploy
-          chmod 600 ~/.ssh/gitee_deploy
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitee_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git remote add gitee git@gitee.com:yosomite/douyin-tag-monitor.git 2>/dev/null || true
-          # 清掉 Gitee 侧的陈旧标签（如旧历史上的 apk），镜像只保留 main。
-          for t in $(git ls-remote --tags gitee 2>/dev/null | awk '{print $2}' | sed 's|refs/tags/||' | grep -v '\^{}' | sort -u); do
-            echo "删除 Gitee 陈旧标签：$t"
-            git push gitee --delete "refs/tags/$t" 2>/dev/null || true
-          done
-          # 仅重试镜像传输，不重试发布；耗尽后非零退出，outcome 供兜底告警使用。
-          for i in 1 2 3; do
-            # --progress 让日志保留真实上传量/速率，便于区分链路慢还是 Gitee 服务端慢。
-            echo "Gitee push start: $(date -u +%H:%M:%S)"
-            if git push --progress --force gitee "$SYNCED_SHA:refs/heads/main"; then
-              echo "Gitee push done: $(date -u +%H:%M:%S)"
-              exit 0
-            fi
-            if [ "$i" -lt 3 ]; then
-              echo "::warning::Gitee 镜像第 $i 次推送失败，20 秒后重试"
-              sleep 20
-            fi
-          done
-          echo "::error::Gitee 镜像连续 3 次推送失败"
-          exit 1
+      # 代码镜像到 Gitee 已迁到独立工作流「代码镜像」（gitee-code-sync.yml，手动触发，单提交快照推送）；
+      # 数据镜像由 gitee-data.yml 独立同步。这里不再往 Gitee 推任何东西。
 
       # ---- 流程失败兜底告警（2026-11-09） ----
       # 覆盖自检门禁红、提交/推送失败、镜像失败这类「非采集」故障（采集失败由
@@ -504,8 +447,7 @@ jobs:
       # 告警未生效时才发，避免同一故障推两条。
       # 注意：持续失败时会每轮推一条——这是故意的，非采集故障需要人尽快看到。
       - name: 流程失败告警
-        # continue-on-error 会把镜像 conclusion 变成 success，必须检查原始 outcome。
-        if: ${{ failure() || steps.sync_gitee.outcome == 'failure' }}
+        if: ${{ failure() }}
         continue-on-error: true
         env:
           WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
