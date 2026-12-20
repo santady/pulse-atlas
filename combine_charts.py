@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""dsp平台 × note平台 合并榜单图（豆瓣发帖用）。
+"""抖音 × 小红书 合并榜单图（豆瓣发帖用）。
 
-2026-11-05 定：出图之后把两个平台的 24 小时增量合成图，存dsp平台仓库根目录，
+2026-11-05 定：出图之后把两个平台的 24 小时增量合成图，存抖音仓库根目录，
 豆瓣发帖改用合成图（douban.py 的 CHARTS）。**和原来一样每个分类一张图**
 （文件名 combined_<分类>.png，图上不写分类名，与原分类榜同款标题
 「24 小时增量」），每张**只列前 20 名**。文件名刻意避开 chart_*.png：
 render_charts 每轮会清同前缀旧图。
 
-列头（2026-11-05 用户定，不带平台前缀，平台靠措辞区分——dsp平台叫播放量/参与、
-note平台叫浏览量/讨论）：总播放量/参与 · 24小时播放量/参与 · 总浏览量/讨论 ·
-24小时浏览量/讨论。note平台那一半 2026-11-08 起按 note_metric 动态二选一：
+列头（2026-11-05 用户定，不带平台前缀，平台靠措辞区分——抖音叫播放量/参与、
+小红书叫浏览量/讨论）：总播放量/参与 · 24小时播放量/参与 · 总浏览量/讨论 ·
+24小时浏览量/讨论。小红书那一半 2026-11-08 起按 note_metric 动态二选一：
 窗口内 App 讨论数覆盖够（≥阈值）就写「讨论」、数值也用讨论数；覆盖不足
 才退回「笔记」（网页快照第三列），列头跟着多数行走，绝不拿笔记冒充讨论。
 
@@ -19,16 +19,16 @@ note平台叫浏览量/讨论）：总播放量/参与 · 24小时播放量/参�
 F 固定列，列名和数据块都按列居中，主题列后固定 44px 接数据列；画布按内容
 自适应宽度；红 rgb(247,63,67) / 绿 rgb(4,195,81)（微信指数同款，2026-11-12 改了）。
 
-排序：图内按**dsp平台 24 小时播放量降序**（2026-11-05 用户定）。
-dsp平台算不出的按总播放量排后面，只在note平台有的排最后（按note平台 24 小时浏览量）。
+排序：图内按**抖音 24 小时播放量降序**（2026-11-05 用户定）。
+抖音算不出的按总播放量排后面，只在小红书有的排最后（按小红书 24 小时浏览量）。
 **两个平台的 24 小时增量都算不出的主题不上图**（与分类榜同一规矩，用户定）；
-同名主题（dsp平台允许两个 ch_id 同名，如「黄景瑜」）**以数量高的为准**（不合计）
+同名主题（抖音允许两个 ch_id 同名，如「黄景瑜」）**以数量高的为准**（不合计）
 —— 取总播放量高的那条，整行数值都来自它。
 
-数据**全部离线**：dsp平台读本仓库 history.json.gz，note平台读本仓库
+数据**全部离线**：抖音读本仓库 history.json.gz，小红书读本仓库
 xhs_history.json.gz（2026-11-05 合并自 xhs-tag-monitor），增量走各自
 monitor 的同一套函数 —— 合成图上的数和控制台、分类榜单图上是同一个数。
-note平台模块缺失时返回空列表跳过，不影响采集主流程。
+小红书模块缺失时返回空列表跳过，不影响采集主流程。
 
 用法：
     python combine_charts.py                # 生成全部分类的 combined_<分类>.png（不管几点）
@@ -41,7 +41,7 @@ import sys
 import time
 
 import common
-import monitor as dy            # dsp平台侧：fmt / fmt_period / fmt_people / aligned_day_pair
+import monitor as dy            # 抖音侧：fmt / fmt_period / fmt_people / aligned_day_pair
 from chart_fonts import pick_font_factory, draw_num, num_advance, spaced, INK, GREY, MID, HAIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -87,7 +87,7 @@ def make_window(hours=24.0, end_ts=None, tol_h=None, label=None, tag=None,
     label = label or _hours_label(hours)
     # 列名/页脚的单位词：整周窗口（156–180 小时 = 6.5–7.5 天，容下 168h 整周
     # 和预览时差几小时的 166.9h）写「周」——周播放量/参与、周浏览量/讨论、
-    # 按dsp平台周播放量排序（用户 2026-11-30 定）；其余长度沿用「<小时数>」。
+    # 按抖音周播放量排序（用户 2026-11-30 定）；其余长度沿用「<小时数>」。
     short = "周" if 156.0 <= hours <= 180.0 else label.replace(" ", "")
     return {"hours": hours, "end_ts": end_ts, "tol_h": tol_h,
             "label": label, "short": short, "tag": tag,
@@ -131,7 +131,7 @@ def _day_end_ts(at):
 
 
 def _load_xhs():
-    """加载note平台抓取模块（2026-11-05 合并后与本脚本同仓库）"""
+    """加载小红书抓取模块（2026-11-05 合并后与本脚本同仓库）"""
     path = os.path.join(HERE, "note_monitor.py")
     if not os.path.isfile(path):
         return None
@@ -147,7 +147,7 @@ _load_json = common.load_json
 
 
 def dy_rows_by_name(win=None):
-    """dsp平台侧离线算行：同名主题以数量高的为准（不合计）。返回 {名字: row}
+    """抖音侧离线算行：同名主题以数量高的为准（不合计）。返回 {名字: row}
 
     win 是 make_window() 的窗口描述；不给就是默认的「最新 24 小时」。
     """
@@ -197,9 +197,9 @@ def dy_rows_by_name(win=None):
 
 
 def xhs_rows_by_name(win=None):
-    """note平台侧离线算行。隔壁仓库不在时返回 None（调用方据此跳过合成）
+    """小红书侧离线算行。隔壁仓库不在时返回 None（调用方据此跳过合成）
 
-    出图口径与dsp平台一致（同一个窗口描述），按对齐快照重算 d1/du1。
+    出图口径与抖音一致（同一个窗口描述），按对齐快照重算 d1/du1。
     """
     win = win or WIN_DEFAULT
     global note_metric
@@ -248,7 +248,7 @@ def xhs_rows_by_name(win=None):
 
 
 def _row_key(r):
-    """图内排序：dsp平台 24h 降序 → dsp平台算不出的按总播放量 → 仅note平台的按 xhs 24h"""
+    """图内排序：抖音 24h 降序 → 抖音算不出的按总播放量 → 仅小红书的按 xhs 24h"""
     d, x = r["dy"], r["xhs"]
     if d is not None:
         if d["d1"] is not None:
@@ -259,7 +259,7 @@ def _row_key(r):
 
 
 def merged_rows(win=None):
-    """全部行（不分组）。返回 (rows, 是否有note平台数据)"""
+    """全部行（不分组）。返回 (rows, 是否有小红书数据)"""
     global xhs_mon
     if xhs_mon is None:
         xhs_mon = _load_xhs()
@@ -286,7 +286,7 @@ def merged_rows(win=None):
 
 
 def merged_sections(win=None):
-    """按分类分组：[(分类, rows)]，分类按该类最高dsp平台窗口增量降序（与分类榜一致）"""
+    """按分类分组：[(分类, rows)]，分类按该类最高抖音窗口增量降序（与分类榜一致）"""
     rows, has_xhs = merged_rows(win=win)
     if not has_xhs:
         return None, False
@@ -320,7 +320,7 @@ def _delta_num(v):
 
 
 def _cells(r):
-    """一行的四段文字：(dsp平台总量, douyin24h, note平台总量, xhs24h)
+    """一行的四段文字：(抖音总量, douyin24h, 小红书总量, xhs24h)
 
     总量列放**累计绝对值**（参与人数=最新快照的 users，不带 + 号），
     24 小时列放**增量**（du1）—— 两列不能混，混了就会出现
@@ -480,8 +480,8 @@ def _render(cat, rows, out_dir, fonts, tag=None, win=None):
 
     # 平台组标签居中在两列上方
     f_grp = F(27, True)
-    d.text(((c1l + c2r) / 2, 292), "dsp平台", font=f_grp, fill=(52, 52, 60), anchor="mm")
-    d.text(((c3l + c4r) / 2, 292), "note平台", font=f_grp, fill=(52, 52, 60), anchor="mm")
+    d.text(((c1l + c2r) / 2, 292), "抖音", font=f_grp, fill=(52, 52, 60), anchor="mm")
+    d.text(((c3l + c4r) / 2, 292), "小红书", font=f_grp, fill=(52, 52, 60), anchor="mm")
 
     # 列名居中，和数据块同一条中心线
     for center, txt, fnt, fill in [
@@ -522,10 +522,10 @@ def _render(cat, rows, out_dir, fonts, tag=None, win=None):
 
     fy = TOP + len(rows) * ROWH + 56
     d.line([M, fy, RIGHT, fy], fill=INK, width=2)
-    src = "数据来源：dsp平台主题页 / note平台主题"
+    src = "数据来源：抖音主题页 / 小红书主题"
     d.text((M, fy + 34), src, font=F(20), fill=GREY, anchor="lm")
     d.text((M + d.textlength(src, font=F(20)) + 18, fy + 34),
-           "· 按dsp平台%s播放量排序" % span_short, font=F(20), fill=GREY, anchor="lm")
+           "· 按抖音%s播放量排序" % span_short, font=F(20), fill=GREY, anchor="lm")
     spaced(d, RIGHT, fy + 34, "observatrice", F(19), (182, 182, 192),
            spacing=3, right=True)
 
@@ -583,7 +583,7 @@ def _window_from_args(at=None, hours=None, start=None, end=None):
 def build(out_dir=None, only=None, names=None, at=None, hours=None,
           start=None, end=None):
     """生成合成图。两种模式：
-    常规：每个分类一张，返回路径列表；note平台数据不可用时返回 []
+    常规：每个分类一张，返回路径列表；小红书数据不可用时返回 []
     names=[主题名]（监控台自选）：只画勾选的主题，**合成一张扁平榜**
       combined_自选.png（发帖用 --charts 直接指它）；一个都匹配不上返回 []
 
@@ -599,7 +599,7 @@ def build(out_dir=None, only=None, names=None, at=None, hours=None,
         want = {str(n).strip() for n in names if str(n).strip()}
         rows, has_xhs = merged_rows(win=win)
         if not has_xhs:
-            print("合成图跳过：note平台模块不可用（note_monitor.py）")
+            print("合成图跳过：小红书模块不可用（note_monitor.py）")
             return []
         rows = [r for r in rows if r["name"] in want]
         if not rows:
@@ -611,7 +611,7 @@ def build(out_dir=None, only=None, names=None, at=None, hours=None,
 
     sections, has_xhs = merged_sections(win=win)
     if not has_xhs:
-        print("合成图跳过：note平台模块不可用（note_monitor.py）")
+        print("合成图跳过：小红书模块不可用（note_monitor.py）")
         return []
     if only:
         sections = [(c, rs) for c, rs in sections if c == only]
@@ -643,7 +643,7 @@ def due_now():
     2026-11-07 用户定：只在北京时间 0 点那一轮出图——一天一张，和豆瓣发帖同频；
     其余 23 轮只更新数据不画图。CHARTS=1 可在任何时间强制出图（手动补图 / 调试）。
     这段判断 2026-11-09 从 monitor.py 搬过来：douyin/xhs改成并行采集后，
-    monitor.py 跑完时note平台数据可能还没落盘，出图必须由 workflow 单独一步、
+    monitor.py 跑完时小红书数据可能还没落盘，出图必须由 workflow 单独一步、
     两个采集都结束之后再调（见 monitor.yml）。
     """
     return os.environ.get("CHARTS", "").strip() == "1" or bj_hour() == 0
@@ -651,7 +651,7 @@ def due_now():
 
 def main():
     import argparse
-    ap = argparse.ArgumentParser(description="dsp平台 × note平台 合并榜单图")
+    ap = argparse.ArgumentParser(description="抖音 × 小红书 合并榜单图")
     ap.add_argument("--only", metavar="分类", help="只出某一个分类（如 女明星）")
     ap.add_argument("--auto", action="store_true",
                     help="按计划判断（北京时间 0 点或 CHARTS=1），不该出图就跳过")

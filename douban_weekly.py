@@ -58,9 +58,9 @@ import douban_daily as daily                     # noqa: E402  发帖机械全�
 from douban_daily import (do_posts, fmt_ts, git_sync, newest_snapshot,  # noqa: E402
                           published_counts, HISTORY, HISTORY_XHS)
 
-# 周帖标题：日期区间 + 「部分明星dsp平台 / note平台增长」（2026-11-30 用户定，
+# 周帖标题：日期区间 + 「部分明星抖音 / 小红书增长」（2026-11-30 用户定，
 # 斜杠两边留空格；图上的标题只写「11.23-11.29 增长」）。要改口径就动这一行。
-WEEK_TPL = "{md} 部分明星dsp平台 / note平台增长"
+WEEK_TPL = "{md} 部分明星抖音 / 小红书增长"
 
 # 0 点轮的快照打在 00:00–00:01；万一哪天漂到周日 23:5x，拿它当终点差一小时，
 # 比整周干等强 —— 所以终点比对留 30 分钟余量。
@@ -77,7 +77,7 @@ DATA_REF = os.environ.get("WEEK_DATA_REF", "").strip()
 # 快照，免密、不依赖构建机的 git 和任何仓权限。按 DATA_FILES 的顺序给地址。
 #
 # 2026-11-30 二期：补上 xhs_topic_discuss.json.gz（App 讨论轮次）。缺了它，
-# note_metric.app_series() 是空的 → 周图note平台列整列退回「笔记」（11-30 首发
+# note_metric.app_series() 是空的 → 周图小红书列整列退回「笔记」（11-30 首发
 # 周帖就是这么错的：本机预览是讨论数，CI 里画出来全是笔记数）。
 DATA_URL = os.environ.get("WEEK_DATA_URL", "").strip()
 DATA_FILES = ("history.json.gz", "xhs_history.json.gz", "xhs_topic_discuss.json.gz")
@@ -87,8 +87,8 @@ def _jsdelivr(url):
     """raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> → jsDelivr 镜像。
 
     2026-12-07：Gitee 构建机连 raw.githubusercontent.com 常常超时，一旦
-    xhs_topic_discuss.json.gz 没下来，周图note平台整列就退回「笔记」——用户
-    看到的就是「豆瓣帖图里note平台显示笔记数」。给同一份公开仓配个国内 CDN
+    xhs_topic_discuss.json.gz 没下来，周图小红书整列就退回「笔记」——用户
+    看到的就是「豆瓣帖图里小红书显示笔记数」。给同一份公开仓配个国内 CDN
     兜底，两个地址都试，谁先下到用谁。
     """
     m = re.match(r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)$",
@@ -223,10 +223,10 @@ def newest_discuss_round():
 
 
 def week_ready(end_ts):
-    """0 点那轮的数据到齐了吗？返回 (是否, dsp平台最新 ts, note平台最新 ts)
+    """0 点那轮的数据到齐了吗？返回 (是否, 抖音最新 ts, 小红书最新 ts)
 
-    2026-12-07：除了dsp平台 / note平台 history，还要求 App 讨论轮次也到终点——
-    少了 note_topic_discuss，周图的note平台列会整列退回「笔记」，与其发出一张
+    2026-12-07：除了抖音 / 小红书 history，还要求 App 讨论轮次也到终点——
+    少了 note_topic_discuss，周图的小红书列会整列退回「笔记」，与其发出一张
     口径错的图，不如继续等（超时走 exit 6 告警）。
     """
     floor = end_ts - END_SLACK
@@ -237,7 +237,7 @@ def week_ready(end_ts):
 
 
 def wait_week_data(end_ts, wait_min):
-    """轮询等快照更新（同仓 data 分支或 git 镜像）。返回 (就绪?, dsp平台最新 ts, note平台最新 ts)"""
+    """轮询等快照更新（同仓 data 分支或 git 镜像）。返回 (就绪?, 抖音最新 ts, 小红书最新 ts)"""
     deadline = time.time() + max(0.0, wait_min) * 60
     attempt = 0
     while True:
@@ -247,13 +247,13 @@ def wait_week_data(end_ts, wait_min):
             print("   %s" % err)
         ready, dy, xhs = week_ready(end_ts)
         if ready:
-            print("   数据到齐（第 %d 次检查）：dsp平台 %s / note平台 %s"
+            print("   数据到齐（第 %d 次检查）：抖音 %s / 小红书 %s"
                   % (attempt, fmt_ts(dy), fmt_ts(xhs)))
             return True, dy, xhs
         if time.time() >= deadline:
             return False, dy, xhs
         left = (deadline - time.time()) / 60.0
-        print("   第 %d 次检查：0 点轮数据还没到（dsp平台 %s / note平台 %s）"
+        print("   第 %d 次检查：0 点轮数据还没到（抖音 %s / 小红书 %s）"
               "—— 60 秒后再看（还剩 %.0f 分钟）" % (attempt, fmt_ts(dy), fmt_ts(xhs), left))
         time.sleep(60)
 
@@ -266,7 +266,7 @@ def make_week_charts(start_ts, end_ts):
     import combine_charts
     import note_metric
     # 2026-12-07：讨论轮次没下到就别画——否则整列静默退回「笔记」，发出去
-    # 就是一张口径错的图（用户看到的是「note平台讨论量变成笔记数」）。
+    # 就是一张口径错的图（用户看到的是「小红书讨论量变成笔记数」）。
     if not note_metric.app_series():
         raise RuntimeError("App 讨论轮次为空（xhs_topic_discuss.json.gz 没下到），"
                            "拒绝画成全是「笔记」的周图")
@@ -277,7 +277,7 @@ def make_week_charts(start_ts, end_ts):
     for cat in ("女明星", "男明星"):
         got = combine_charts.build(only=cat, start=s, end=e)
         if not got:
-            raise RuntimeError("%s 周图没画出来（快照缺失 / 字体 / note平台模块？）" % cat)
+            raise RuntimeError("%s 周图没画出来（快照缺失 / 字体 / 小红书模块？）" % cat)
         paths.append(got[0])
         print("   已画 %s" % os.path.basename(got[0]))
     return paths
@@ -290,8 +290,8 @@ def dry_run():
     print("现在        :", db.cst_now().strftime("%Y-%m-%d %H:%M"), "（北京时间）")
     print("窗口        :", span,
           "（%s → %s）" % (fmt_ts(start_ts), fmt_ts(end_ts)))
-    print("0 点轮数据  :", "已到（dsp平台 %s / note平台 %s）" % (fmt_ts(dy), fmt_ts(xhs))
-          if ready else "未到（dsp平台 %s / note平台 %s）" % (fmt_ts(dy), fmt_ts(xhs)))
+    print("0 点轮数据  :", "已到（抖音 %s / 小红书 %s）" % (fmt_ts(dy), fmt_ts(xhs))
+          if ready else "未到（抖音 %s / 小红书 %s）" % (fmt_ts(dy), fmt_ts(xhs)))
     print("周图        : 流水线内现画（女明星 + 男明星，文件名带窗口标记）")
     gids = db.parse_groups(db.group_raw() or daily.GROUPS_DEFAULT)
     print("小组        :", "、".join(gids) if gids else "（未配置）")
@@ -364,9 +364,9 @@ def main():
 
     ok_data, dy, xhs = wait_week_data(end_ts, args.wait_min)
     if not ok_data:
-        print("\n!! 0 点那轮的数据等到超时还没镜像过来（dsp平台 %s / note平台 %s）"
+        print("\n!! 0 点那轮的数据等到超时还没镜像过来（抖音 %s / 小红书 %s）"
               % (fmt_ts(dy), fmt_ts(xhs)))
-        alert.notify("【豆瓣周帖失败】%s 的数据等到超时还没到（dsp平台最新 %s / note平台最新 %s），"
+        alert.notify("【豆瓣周帖失败】%s 的数据等到超时还没到（抖音最新 %s / 小红书最新 %s），"
                      "本周周帖没发。检查 GitHub 0 点轮采集与镜像。"
                      % (span, fmt_ts(dy), fmt_ts(xhs)), "豆瓣周帖失败")
         return 6
