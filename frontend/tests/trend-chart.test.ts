@@ -21,6 +21,14 @@ function mountChart(series: ChartSeries[], mode: 'line' | 'bar' = 'bar', extra: 
   return host
 }
 
+function hoverChart(svg: SVGSVGElement, x: number): void {
+  // jsdom 没有布局，getBoundingClientRect 全 0；按 viewBox 800 宽给一份 1:1 映射再派发 pointermove
+  svg.getBoundingClientRect = () => ({
+    x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 280, width: 800, height: 280, toJSON: () => ({}),
+  }) as DOMRect
+  svg.dispatchEvent(new MouseEvent('pointermove', { clientX: x, bubbles: true }))
+}
+
 const signedSeries: ChartSeries[] = [{
   id: 'main', name: '小时增量', platform: 'dy', color: '#2563eb',
   points: [
@@ -166,6 +174,57 @@ describe('TrendChart 柱状渲染', () => {
       .toBeLessThanOrEqual(left + band + 0.01)
     // 24 点档落在最后一格「23–24 点」，不再溢出轴外被裁掉
     expect(Number(bars[3].getAttribute('x'))).toBeGreaterThanOrEqual(right - band - 0.01)
+  })
+
+  it('固定横轴且中间缺档时，悬停后面柱位仍取到脚下那根柱的值', async () => {
+    const dayStart = new Date(2026, 0, 3, 0, 0).getTime() / 1000
+    const host = mountChart([{
+      id: 'main', name: '今天', platform: 'dy', color: '#2563eb',
+      points: [
+        { ts: dayStart + 3600, value: 10 },
+        { ts: dayStart + 2 * 3600, value: 20 },
+        { ts: dayStart + 4 * 3600, value: 40 },
+        { ts: dayStart + 5 * 3600, value: 50 },
+      ],
+    }], 'bar', { barStepHours: 1, barAggregate: 'last', domainFrom: dayStart, domainTo: dayStart + 6 * 3600 })
+    await nextTick()
+    const bars = [...host.querySelectorAll<SVGRectElement>('.series-bar')]
+    expect(bars).toHaveLength(4)
+    // 第 3 根柱是 4 点档（中间缺了 3 点档），悬停它的中心应显示 40 而不是数组第 4 个的 50
+    const target = bars[2]
+    const cx = Number(target.getAttribute('x')) + Number(target.getAttribute('width')) / 2
+    hoverChart(host.querySelector<SVGSVGElement>('.trend-svg')!, cx)
+    await nextTick()
+    const tip = host.querySelector('.chart-tooltip')?.textContent ?? ''
+    expect(tip).toContain('40')
+    expect(tip).not.toContain('50')
+  })
+
+  it('固定横轴按自然日聚合时，悬停每根柱显示的都是脚下这根柱的值', async () => {
+    const dayStart = new Date(2026, 0, 3, 0, 0).getTime() / 1000
+    const points = [{ ts: dayStart - 100, value: 5 }] // 窗口左端前一天 23:58 的样本：多出一个 0 点档
+    for (let day = 0; day < 7; day += 1) {
+      points.push({ ts: dayStart + day * 86400 + 12 * 3600 + 60, value: (day + 1) * 10 })
+    }
+    points.push({ ts: dayStart + 6 * 86400 + 23 * 3600 + 60, value: 71 }) // 最后一天 23:01，最新样本
+    const latest = points[points.length - 1].ts
+    const host = mountChart([{
+      id: 'main', name: '近 7 天', platform: 'dy', color: '#2563eb',
+      points,
+    }], 'bar', { barStepHours: 24, barAggregate: 'last', domainFrom: latest - 7 * 86400, domainTo: latest })
+    await nextTick()
+    const bars = [...host.querySelectorAll<SVGRectElement>('.series-bar')]
+    expect(bars).toHaveLength(8)
+    const svg = host.querySelector<SVGSVGElement>('.trend-svg')!
+    // DOM 里第 5 根（下标 4）是 1 月 6 日那根：值 = (4-1+1)*10 = 40
+    for (const [index, expected] of [[1, 10], [3, 30], [4, 40], [6, 60], [7, 71]] as const) {
+      const bar = bars[index]
+      const cx = Number(bar.getAttribute('x')) + Number(bar.getAttribute('width')) / 2
+      hoverChart(svg, cx)
+      await nextTick()
+      const tip = host.querySelector('.chart-tooltip')?.textContent ?? ''
+      expect(tip, `柱 #${index}`).toContain(String(expected))
+    }
   })
 
   it('保留折线模式和键盘数据点提示', async () => {

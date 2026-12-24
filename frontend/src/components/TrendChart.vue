@@ -690,8 +690,22 @@ function pickPointer(clientX: number): PointSelection | null {
   if (!rect || !rect.width || !hasData.value) return null
   const x = Math.max(margin.value.left, Math.min(WIDTH - margin.value.right, (clientX - rect.left) / rect.width * WIDTH))
   if (props.mode === 'bar') {
-    const index = Math.max(0, Math.min(timestamps.value.length - 1, Math.floor((x - margin.value.left) / bandWidth.value)))
-    return nearestPoint(series.value, timestamps.value[index])
+    // 悬停必须按「柱体实际画在哪」来取：柱组中心 = xForTs(ts)（固定横轴时柱子左移了一格，
+    // 中心在 xForTs(ts) - bandWidth/2）。不能拿像素槽位下标去数组取 timestamps[index]——
+    // 缺档、自然日聚合（窗口左端会多出一个 0 点档）、采样抖动时，数组下标和槽位对不上，
+    // 悬停看到的数值就会串到隔壁那根柱（2026-12-24 用户反馈）。
+    const halfBand = fixedDomain.value ? bandWidth.value / 2 : 0
+    let best: number | null = null
+    let bestDist = Infinity
+    for (const ts of timestamps.value) {
+      const dist = Math.abs(xForTs(ts) - halfBand - x)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = ts
+      }
+    }
+    if (best == null || bestDist > bandWidth.value * 0.75) return null
+    return nearestPoint(series.value, best)
   }
   const [start, end] = timeExtent.value
   return nearestPoint(series.value, start + (x - margin.value.left) / plotWidth.value * (end - start))
