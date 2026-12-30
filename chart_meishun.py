@@ -17,7 +17,8 @@
   · 小红书浏览量：小红书话题浏览量（xhs_history.json.gz / archive/xhs_history_full.json.gz）；
   · 小红书讨论量：xhs_topic_discuss.json.gz 中的 discuss 字段（累计讨论量）；
   · 抖音影视榜热度：douyin_rank.json.gz / archive/douyin_rank_full.json.gz 中的
-    原始整数 score，按版本时间 active_time 对齐；表中显示 2 小时增量（万），可为负。
+    原始整数 score，按版本时间 active_time 对齐；表中显示各 2 小时时段末的绝对值（万），
+    不做当日合计（热点热度为波动值，不是累计量）。
 两小时边界按相邻快照线性插值取整点值，与美顺与长生其它分时图一致。
 """
 import argparse
@@ -172,6 +173,23 @@ def build_grid(latest_dt, pts, days, clamp_nonneg=True):
             has = True
         grid[day] = vals
         totals[day] = tot if has else None
+    return grid, totals
+
+
+def build_abs_grid(latest_dt, pts, days):
+    """2 小时时段末的绝对热度（不做差、不做合计）；未结束的时段留空。"""
+    curve = Curve(pts)
+    grid, totals = {}, {}
+    for day in days:
+        vals = []
+        for idx in range(12):
+            we = datetime.combine(day, dtime(idx * 2, 0), tzinfo=CST) + timedelta(hours=2)
+            if we > latest_dt:
+                vals.append(None)
+                continue
+            vals.append(curve.at(we))
+        grid[day] = vals
+        totals[day] = None
     return grid, totals
 
 
@@ -333,7 +351,7 @@ def main():
     dy_grid, dy_totals = build_grid(latest_dt, pts, dates)
     xhs_grid, xhs_totals = build_grid(xhs_latest_dt, xhs_pts, dates)
     disc_grid, disc_totals = build_grid(disc_latest_dt, disc_pts, dates)
-    rank_grid, rank_totals = build_grid(rank_latest_dt, rank_pts, dates, clamp_nonneg=False)
+    rank_grid, rank_totals = build_abs_grid(rank_latest_dt, rank_pts, dates)
 
     # 右上角时间戳：正常取数据覆盖到的整点；若定时出图时新 2 小时数据还没显示，
     # 用本次更新图片的时间（北京时间整点），避免时间戳停在旧时刻。
@@ -350,7 +368,7 @@ def main():
         {"label": "抖音播放量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
         {"label": "小红书浏览量", "unit": "单位：万", "grid": xhs_grid, "totals": xhs_totals, "fmt": fmt_wan},
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
-        {"label": "抖音影视榜热度", "unit": "单位：万", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
+        {"label": "抖音影视榜热度", "unit": "单位：万（绝对值）", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
     ]
     heat_info = {"score": rank_latest[1], "rank": rank_latest[2],
                  "ts": datetime.fromtimestamp(rank_latest[0], CST)}
@@ -362,7 +380,7 @@ def main():
     filled_xhs = sum(1 for day in dates for v in xhs_grid[day] if v is not None)
     filled_disc = sum(1 for day in dates for v in disc_grid[day] if v is not None)
     filled_rank = sum(1 for day in dates for v in rank_grid[day] if v is not None)
-    print("已生成 %s（%d 天 × 12 时段，共表头四分区：抖音播放、小红书浏览、小红书讨论、影视榜热度；"
+    print("已生成 %s（%d 天 × 12 时段，共表头四分区：抖音播放、小红书浏览、小红书讨论、影视榜热度绝对值；"
           "有效时段 抖音 %d / 小红书 %d / 讨论 %d / 热度 %d，数据至 抖音 %s、小红书 %s、讨论 %s、热度 %s，右上角至 %s）"
           % (out_path, len(dates), filled_dy, filled_xhs, filled_disc, filled_rank,
              latest_dt.strftime("%m-%d %H:%M"), xhs_latest_dt.strftime("%m-%d %H:%M"),
