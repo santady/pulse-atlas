@@ -1,4 +1,4 @@
-import type { DiscussPoint, PeriodMetrics, Platform, PlatformData, Snapshot, TopicRow } from '@/types'
+import type { DiscussPoint, PeriodMetrics, Platform, PlatformData, RankPoint, Snapshot, TopicRow } from '@/types'
 import { deriveRows, mergeSnapshots, stripRetrySamples } from './timeseries'
 import type { DiscussSeriesInput } from './timeseries'
 
@@ -116,6 +116,53 @@ export function normalizeXhsHistory(raw: unknown): Record<string, Snapshot[]> {
   return normalizeHistory(raw, 'xhs')
 }
 
+/** 抖音影视榜热度快照：{ ch_id: [[ts, score, rank, src, active_time], ...] } */
+export function normalizeRankHistory(raw: unknown): Record<string, RankPoint[]> {
+  if (!isRecord(raw)) return {}
+  const output: Record<string, RankPoint[]> = {}
+  for (const [id, entries] of Object.entries(raw)) {
+    if (!Array.isArray(entries)) continue
+    const points: RankPoint[] = []
+    for (const entry of entries) {
+      if (Array.isArray(entry)) {
+        const ts = numberOrNull(entry[0])
+        const value = numberOrNull(entry[1])
+        if (ts == null || value == null) continue
+        points.push({
+          ts,
+          value,
+          rank: numberOrNull(entry[2]),
+          activeAt: numberOrNull(entry[4]),
+        })
+      } else if (isRecord(entry)) {
+        const ts = firstNumber(entry, 'ts', 'time', 'at')
+        const value = firstNumber(entry, 'value', 'score', 'hot')
+        if (ts == null || value == null) continue
+        points.push({
+          ts,
+          value,
+          rank: firstNumber(entry, 'rank', 'pos'),
+          activeAt: firstNumber(entry, 'activeAt', 'active_time', 'active_ts'),
+        })
+      }
+    }
+    points.sort((a, b) => a.ts - b.ts)
+    if (points.length) output[id] = points
+  }
+  return output
+}
+
+function attachRank(row: TopicRow, point: RankPoint | undefined): TopicRow {
+  if (!point) return row
+  return {
+    ...row,
+    rankHot: point.value,
+    rankPos: point.rank,
+    rankActiveAt: point.activeAt,
+    rankTs: point.ts,
+  }
+}
+
 export interface NormalizedXhsSeries {
   history: Record<string, Snapshot[]>
   discuss: Record<string, DiscussPoint[]>
@@ -211,6 +258,10 @@ function localRow(topic: Record<string, unknown>, platform: Platform): TopicRow 
     qoq: firstNumber(topic, 'qoq'),
     qoqDelta: firstNumber(topic, 'qoqDelta', 'qoq_delta'),
     usersMetrics: toPeriodMetrics(topic.usersMetrics ?? topic.users_metrics ?? topic.discussesMetrics ?? topic.discusses_metrics),
+    rankHot: firstNumber(topic, 'rankHot', 'rank_hot'),
+    rankPos: firstNumber(topic, 'rankPos', 'rank_pos'),
+    rankActiveAt: firstNumber(topic, 'rankActiveAt', 'rank_active_ts'),
+    rankTs: firstNumber(topic, 'rankTs', 'rank_ts'),
     discussAppMetrics: toPeriodMetrics(topic.discussAppMetrics ?? topic.discuss_app_metrics),
     d12qoq: firstNumber(topic, 'd12qoq'),
     d12qoqDelta: firstNumber(topic, 'd12qoqDelta', 'd12qoq_delta'),
@@ -285,6 +336,7 @@ export function normalizeMirrorDataset(
   platform: Platform,
   discuss?: DiscussSeriesInput,
   meta: Record<string, unknown> = {},
+  rankRaw?: unknown,
 ): PlatformData {
   const normalizedHistory = normalizeHistory(history, platform)
   for (const id of Object.keys(normalizedHistory)) {
@@ -296,10 +348,16 @@ export function normalizeMirrorDataset(
       normalizedDiscuss[id] = stripRetrySamples(normalizedDiscuss[id])
     }
   }
+  const rank = platform === 'dy' ? normalizeRankHistory(rankRaw) : {}
+  const rows = deriveRows(topics, normalizedHistory, platform, discuss).map(row => {
+    if (platform !== 'dy') return row
+    const points = rank[row.id]
+    return attachRank(row, points?.length ? points[points.length - 1] : undefined)
+  })
   return {
     platform,
     topics,
-    rows: deriveRows(topics, normalizedHistory, platform, discuss),
+    rows,
     history: normalizedHistory,
     ...(normalizedDiscuss ? { discuss: normalizedDiscuss } : {}),
     meta,

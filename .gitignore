@@ -70,6 +70,8 @@ pwa-*.png
 # 代码仓库不再提交数据，避免每小时提交把 .git 历史撑大。
 history.json.gz
 history.json
+douyin_rank.json.gz
+douyin_rank.json
 xhs_history.json.gz
 xhs_history.json
 xhs_topic_discuss.json.gz

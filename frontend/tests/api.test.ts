@@ -341,6 +341,7 @@ describe('mirror and offline data', () => {
         p2: [{ ts: 150, value: 9990000, displayText: '999万+', capped: true, precision: 1, origin: 'App 网关' }],
       },
       {},
+      null,
     )
     expect(cache.entries.size).toBe(3)
     for (const [url, init] of fetchMock.mock.calls) {
@@ -384,6 +385,7 @@ describe('mirror and offline data', () => {
       if (target.includes('meta.json')) return jsonResponse({ updated: '2026-11-29T14:00:00Z' })
       if (target.includes('topics.json')) return jsonResponse([])
       if (target.includes('history.json.gz')) return gzipResponse({ a: [[100, 10], [200, 20]] })
+      if (target.includes('douyin_rank.json.gz')) return gzipResponse({})
       throw new Error(`unexpected URL ${target}`)
     })
     const client = createApiClient({ mode: 'mirror' })
@@ -391,7 +393,7 @@ describe('mirror and offline data', () => {
     const points = await client.loadHistory('dy', 'a', { days: 1 })
     await client.loadHistory('dy', 'a', { from: 150, to: 200 })
 
-    expect(fetchMock.mock.calls.filter(([url]) => !String(url).includes('meta.json'))).toHaveLength(2)
+    expect(fetchMock.mock.calls.filter(([url]) => !String(url).includes('meta.json'))).toHaveLength(3)
     expect(domain.filterSnapshots).toHaveBeenNthCalledWith(
       1, [{ ts: 100, value: 10 }, { ts: 200, value: 20 }], 1, undefined, undefined,
     )
@@ -414,6 +416,9 @@ describe('mirror and offline data', () => {
       if (target.startsWith(fastly) && target.includes('topics.json')) return jsonResponse([{ ch_id: 'a' }])
       if (target.startsWith(fastly) && target.includes('history.json.gz')) {
         return gzipResponse({ a: [[1795960860, 10, null, 1]] })
+      }
+      if (target.startsWith(fastly) && target.includes('douyin_rank.json.gz')) {
+        return gzipResponse({ a: [[1795960860, 24304027, 5, 1, 1795960860]] })
       }
       throw new Error(`unexpected URL ${target}`)
     })
@@ -449,6 +454,9 @@ describe('GitHub mode and credential scope', () => {
       if (url.includes('/contents/history.json.gz')) {
         return jsonResponse({ encoding: 'none', download_url: rawUrl })
       }
+      if (url.includes('/contents/douyin_rank.json.gz')) {
+        return jsonResponse({ encoding: 'base64', content: btoa('{}') })
+      }
       if (url === rawUrl) return gzipResponse({ a: [[100, 10]] })
       throw new Error(`unexpected URL ${url}`)
     })
@@ -457,7 +465,7 @@ describe('GitHub mode and credential scope', () => {
 
     expect(data.history).toEqual({ a: [{ ts: 100, value: 10 }] })
     const apiCalls = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('https://api.github.com'))
-    expect(apiCalls).toHaveLength(2)
+    expect(apiCalls).toHaveLength(3)
     expect(apiCalls[0][0]).toBe('https://api.github.com/repos/santady/pulse-atlas/contents/topics.json?ref=main')
     for (const [, init] of apiCalls) {
       expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${token}`)

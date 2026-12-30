@@ -42,6 +42,8 @@ DISCUSS_KEEP = 360
 SPECS = (
     {"name": "douyin", "file": "history.json.gz",
      "topics": "topics.json", "id_field": "ch_id", "kind": "snapshots"},
+    {"name": "douyin_rank", "file": "douyin_rank.json.gz",
+     "topics": "topics.json", "id_field": "ch_id", "kind": "snapshots"},
     {"name": "xhs", "file": "xhs_history.json.gz",
      "topics": "xhs_topics.json", "id_field": "page_id", "kind": "snapshots"},
     {"name": "xhs_discuss", "file": "xhs_topic_discuss.json.gz",

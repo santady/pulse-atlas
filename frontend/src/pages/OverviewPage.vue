@@ -102,6 +102,11 @@ function primaryDisplay(row: TopicRow): string {
   }
   return formatNumber(row.value)
 }
+function heatDisplay(row: TopicRow): string {
+  if (row.rankHot == null) return '—'
+  const hot = compactNumber(row.rankHot, 1)
+  return row.rankPos ? `${hot} · TOP${row.rankPos}` : hot
+}
 function periodValue(row: TopicRow, key: 'h1' | 'h1qoq' | 'd1' | 'qoq' | 'd7' | 'd7qoq'): number | null {
   return row[key] ?? null
 }
@@ -123,9 +128,9 @@ function open(row: TopicRow): void {
   router.push({ name: 'workbench', params: { platform: row.platform, id: row.id } })
 }
 function exportCsv(): void {
-  const header = ['平台', '主题', '分类', primaryLabel.value, state.platform.value === 'dy' ? '参与人数' : '笔记数', '小红书讨论量', '24h增量', '12h增量', '7d增量', '7d环比', '1h增量', '1h环比', '24h环比', '采样时间', 'ID']
+  const header = ['平台', '主题', '分类', primaryLabel.value, state.platform.value === 'dy' ? '参与人数' : '笔记数', '小红书讨论量', '抖音剧集榜热度', '抖音剧集榜排名', '24h增量', '12h增量', '7d增量', '7d环比', '1h增量', '1h环比', '24h环比', '采样时间', 'ID']
   const body: unknown[][] = rows.value.map(row => [row.platform === 'dy' ? '抖音' : '小红书', row.name, row.categories.join('/'),
-    row.value, row.secondary, row.discussApp, row.d1, row.d12, row.d7, row.d7qoq, row.h1, row.h1qoq, row.qoq,
+    row.value, row.secondary, row.discussApp, row.rankHot, row.rankPos, row.d1, row.d12, row.d7, row.d7qoq, row.h1, row.h1qoq, row.qoq,
     row.ts ? formatDateTime(row.ts) : '', row.id,
   ])
   const csv = '\ufeff' + [header, ...body].map(line => line.map(csvCell).join(',')).join('\r\n')
@@ -182,7 +187,7 @@ onMounted(() => {
             <thead><tr><th>#</th><th class="sortable" :class="{ sorted: app.filters.metric === 'name' }" :aria-sort="sortAria('name')" tabindex="0" @click="sortBy('name')" @keydown.enter.prevent="sortBy('name')" @keydown.space.prevent="sortBy('name')">主题 / 分类<AppIcon v-if="app.filters.metric === 'name'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === primaryMetric }" :aria-sort="sortAria(primaryMetric)" tabindex="0" @click="sortBy(primaryMetric)" @keydown.enter.prevent="sortBy(primaryMetric)" @keydown.space.prevent="sortBy(primaryMetric)">{{ primaryLabel }}<AppIcon v-if="app.filters.metric === primaryMetric" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'h1' }" :aria-sort="sortAria('h1')" tabindex="0" @click="sortBy('h1')" @keydown.enter.prevent="sortBy('h1')" @keydown.space.prevent="sortBy('h1')">1h 增量<AppIcon v-if="app.filters.metric === 'h1'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'h1qoq' }" :aria-sort="sortAria('h1qoq')" tabindex="0" @click="sortBy('h1qoq')" @keydown.enter.prevent="sortBy('h1qoq')" @keydown.space.prevent="sortBy('h1qoq')">1h 环比<AppIcon v-if="app.filters.metric === 'h1qoq'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'd1' }" :aria-sort="sortAria('d1')" tabindex="0" @click="sortBy('d1')" @keydown.enter.prevent="sortBy('d1')" @keydown.space.prevent="sortBy('d1')">24h 增量<AppIcon v-if="app.filters.metric === 'd1'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'qoq' }" :aria-sort="sortAria('qoq')" tabindex="0" @click="sortBy('qoq')" @keydown.enter.prevent="sortBy('qoq')" @keydown.space.prevent="sortBy('qoq')">24h 环比<AppIcon v-if="app.filters.metric === 'qoq'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'd7' }" :aria-sort="sortAria('d7')" tabindex="0" @click="sortBy('d7')" @keydown.enter.prevent="sortBy('d7')" @keydown.space.prevent="sortBy('d7')">7d 增量<AppIcon v-if="app.filters.metric === 'd7'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th class="num sortable" :class="{ sorted: app.filters.metric === 'd7qoq' }" :aria-sort="sortAria('d7qoq')" tabindex="0" @click="sortBy('d7qoq')" @keydown.enter.prevent="sortBy('d7qoq')" @keydown.space.prevent="sortBy('d7qoq')">7d 环比<AppIcon v-if="app.filters.metric === 'd7qoq'" :name="app.filters.sort === 'asc' ? 'arrowUp' : 'arrowDown'" :size="12" /></th><th></th></tr></thead>
             <tbody><tr v-for="(row, index) in visibleRows" :key="row.id" @click="open(row)">
               <td><span class="rank-num" :class="{ top: index < 3 }">{{ index + 1 }}</span></td>
-              <td><div class="topic-cell"><span class="topic-name"><b>{{ row.name }}</b><small>{{ row.categories.join(' · ') }}</small></span></div></td>
+              <td><div class="topic-cell"><span class="topic-name"><b>{{ row.name }}</b><small v-if="row.rankHot != null" class="topic-rank">抖音热度 {{ heatDisplay(row) }}</small><small>{{ row.categories.join(' · ') }}</small></span></div></td>
               <td class="num mono">{{ primaryDisplay(row) }}</td>
               <td class="num"><MetricDelta :value="periodValue(row, 'h1')" compact /></td>
               <td class="num"><MetricDelta :value="periodValue(row, 'h1qoq')" kind="percent" /></td>
@@ -201,6 +206,7 @@ onMounted(() => {
                 <small class="mobile-topic-meta">
                   <span>{{ row.category }}</span>
                   <span class="mobile-total">{{ primaryLabel }} <b>{{ primaryDisplay(row) }}</b></span>
+                  <span v-if="row.rankHot != null" class="mobile-total">抖音热度 <b>{{ compactNumber(row.rankHot, 1) }}</b><template v-if="row.rankPos"> TOP{{ row.rankPos }}</template></span>
                 </small>
               </span>
               <span class="mobile-topic-period">

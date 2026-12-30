@@ -43,6 +43,7 @@ import note_server as xhs_srv   # note平台：业务函数复用，一个端口
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRONTEND = os.path.join(HERE, "frontend", "dist")
 API_SEARCH = "https://www.douyin.com/aweme/v1/web/challenge/search/"
+RANK_FILE = os.path.join(HERE, "douyin_rank.json.gz")   # 抖音影视榜热度（本地只读）
 CST = monitor.CST               # 北京时间，与云端用同一套
 DAY = 86400
 
@@ -137,6 +138,25 @@ def history():
         if _hist_cache["mtime"] != m:
             _hist_cache.update(mtime=m, data=monitor.load_history())
         return _hist_cache["data"]
+
+
+def rank_history():
+    """抖音影视榜热度快照 {ch_id: [[ts, score, rank, src, active_time], ...]}。"""
+    try:
+        return common.load_history(RANK_FILE)
+    except Exception:                              # noqa: BLE001
+        return {}
+
+
+def latest_rank(rank_hist, ch):
+    """取某个主题最新一条热度快照，返回 (score, rank, active_time, ts)。"""
+    snaps = [s for s in (rank_hist.get(ch) or [])
+             if isinstance(s, (list, tuple)) and len(s) >= 2]
+    if not snaps:
+        return None, None, None, None
+    s = max(snaps, key=lambda x: x[0])
+    return (s[1], s[2] if len(s) > 2 else None,
+            s[4] if len(s) > 4 else None, s[0])
 
 
 def invalidate_history():
@@ -283,7 +303,8 @@ MIRROR_BASES = (
     "https://cdn.jsdelivr.net/gh/santady/pulse-atlas-data@mirror/data/",
 )
 MIRROR_FILES = (
-    "history.json.gz", "xhs_history.json.gz", "xhs_topic_discuss.json.gz",
+    "history.json.gz", "douyin_rank.json.gz", "xhs_history.json.gz",
+    "xhs_topic_discuss.json.gz",
     "report.md", "xhs_report.md", "alert_state.json",
     "xhs_discuss_status.json", "week_archive.json",
 )
@@ -453,7 +474,8 @@ def git_pull():
         return True, msg + "\n" + "\n".join(s for s in steps if s)
 
 
-DATA_FILES = ("history.json.gz", "history.json", "report.md",
+DATA_FILES = ("history.json.gz", "history.json", "douyin_rank.json.gz",
+              "report.md",
               "xhs_history.json.gz", "xhs_report.md",
               "xhs_topic_discuss.json.gz", "xhs_discuss_status.json",
               "alert_state.json", "week_archive.json")
@@ -908,18 +930,20 @@ _thin = common.thin
 
 def _overview_key(include_spark):
     return (_mtime(monitor.TOPICS_FILE), _mtime(monitor.HISTORY_GZ),
-            bool(include_spark))
+            _mtime(RANK_FILE), bool(include_spark))
 
 
 def _build_overview(include_spark):
     """按当前 topics/history 计算整张表；只在缓存未命中时执行。"""
     topics = load_topics()
     hist = history()
+    rank_hist = rank_history()
     rows = []
     last_ts = 0
     for t in topics:
         ch = str(t.get("ch_id") or "")
         snaps = sorted(hist.get(ch) or [], key=lambda s: s[0])
+        rank_hot, rank_pos, rank_active_ts, rank_ts = latest_rank(rank_hist, ch)
         if snaps:
             last_ts = max(last_ts, snaps[-1][0])
         # 列表小字与统计卡都是「近 24 小时」；只有中间的趋势曲线看每 2 小时增量
@@ -1003,6 +1027,11 @@ def _build_overview(include_spark):
             "d7qoq_delta": d7qoq_delta,
             "d30": d30,
             "n": len(snaps),
+            # 抖音影视榜·剧集实时榜热度（App 榜单上的「热度」原始整数）
+            "rank_hot": rank_hot,
+            "rank_pos": rank_pos,
+            "rank_active_ts": rank_active_ts,
+            "rank_ts": rank_ts,
         }
         # 2026-11-08 起桌面端左侧列表不再画迷你曲线；新页面请求 ?spark=0，
         # 旧页面不传时仍返回，避免接口契约突然少字段。

@@ -20,6 +20,7 @@ from pathlib import Path
 
 SPECS = (
     ("history.json.gz", "history_full.json.gz", "snapshots"),
+    ("douyin_rank.json.gz", "douyin_rank_full.json.gz", "snapshots"),
     ("xhs_history.json.gz", "xhs_history_full.json.gz", "snapshots"),
     ("xhs_topic_discuss.json.gz", "xhs_topic_discuss_full.json.gz", "rounds"),
 )
@@ -120,6 +121,8 @@ def merge(root: Path, archive_dir: Path, days: int = DEFAULT_DAYS, trim_current:
     for current_name, full_name, kind in SPECS:
         current = root / current_name
         full = archive_dir / full_name
+        if not current.exists() and not full.exists():
+            continue
         current_data = _load(current)
         full_data = _load(full)
         if kind == "snapshots":

@@ -199,6 +199,7 @@ function normalizeRemoteDataset(
   history: unknown,
   discuss: Record<string, DiscussPoint[]>,
   cached = false,
+  rankRaw: unknown = null,
 ): PlatformData {
   return normalizeMirrorDataset(
     Array.isArray(topics) ? topics.filter(isObject) : [],
@@ -206,6 +207,7 @@ function normalizeRemoteDataset(
     platform,
     discuss,
     cached ? { cached: true } : {},
+    rankRaw,
   )
 }
 
@@ -422,6 +424,18 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
           rawDiscuss = null
         }
       }
+      let rawRank: unknown = null
+      if (platform === 'dy') {
+        try {
+          const rank = await readMirrorCachedFile('douyin_rank.json.gz', { base: mirrorBase })
+          if (rank) {
+            const decoded = rank[0] === 0x1f && rank[1] === 0x8b ? gunzipSync(rank) : rank
+            rawRank = JSON.parse(new TextDecoder().decode(decoded))
+          }
+        } catch {
+          rawRank = null
+        }
+      }
       return normalizeRemoteDataset(
         platform,
         JSON.parse(new TextDecoder().decode(topics)),
@@ -430,6 +444,7 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
           : history)),
         platform === 'xhs' ? parseDiscuss(rawDiscuss) : {},
         true,
+        rawRank,
       )
     } catch {
       return null
@@ -448,7 +463,7 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
       bases: custom ? undefined : await orderMirrorBases(force),
       onCache,
     }
-    const [topics, history, rawDiscuss] = await Promise.all([
+    const [topics, history, rawDiscuss, rawRank] = await Promise.all([
       isXhs
         ? readMirrorJson('xhs_topics.json', options)
         : readMirrorJson('topics.json', options),
@@ -458,6 +473,9 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
       isXhs
         ? readMirrorGzip('xhs_topic_discuss.json.gz', options).catch(() => null)
         : Promise.resolve(null),
+      isXhs
+        ? Promise.resolve(null)
+        : readMirrorGzip('douyin_rank.json.gz', options).catch(() => null),
     ])
     return normalizeRemoteDataset(
       platform,
@@ -465,13 +483,14 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
       history,
       isXhs ? parseDiscuss(rawDiscuss) : {},
       fromCache,
+      rawRank,
     )
   }
 
   async function fetchGithubDataset(platform: Platform, force: boolean): Promise<PlatformData> {
     githubRepo(config) // Fail before issuing any request when configuration is blank.
     const isXhs = platform === 'xhs'
-    const [topics, history, rawDiscuss] = await Promise.all([
+    const [topics, history, rawDiscuss, rawRank] = await Promise.all([
       isXhs
         ? readGithubJson('xhs_topics.json', config, force)
         : readGithubJson('topics.json', config, force),
@@ -481,12 +500,17 @@ export function createApiClient(settings: Partial<AppSettings> = {}): ApiClient 
       isXhs
         ? readGithubGzip('xhs_topic_discuss.json.gz', config, force).catch(() => null)
         : Promise.resolve(null),
+      isXhs
+        ? Promise.resolve(null)
+        : readGithubGzip('douyin_rank.json.gz', config, force).catch(() => null),
     ])
     return normalizeRemoteDataset(
       platform,
       topics,
       history,
       isXhs ? parseDiscuss(rawDiscuss) : {},
+      false,
+      rawRank,
     )
   }
 

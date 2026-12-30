@@ -14,7 +14,8 @@ import tempfile
 from pathlib import Path
 
 DATA_FILES = (
-    "topics.json", "xhs_topics.json", "history.json.gz", "xhs_history.json.gz",
+    "topics.json", "xhs_topics.json", "history.json.gz", "douyin_rank.json.gz",
+    "xhs_history.json.gz",
     "xhs_topic_discuss.json.gz", "report.md", "xhs_report.md", "alert_state.json",
     "xhs_discuss_status.json", "week_archive.json", "douban_posts.json",
 )

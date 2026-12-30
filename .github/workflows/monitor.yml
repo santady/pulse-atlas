@@ -224,7 +224,7 @@ jobs:
       # PYTHONUNBUFFERED：默认块缓冲会把两个进程的输出攒成一坨，出问题时看不清是谁的。
       # 本步退出码取「谁失败就非 0」，但两个进程都会跑完，不会互相打断。
       # 下面若配 REQ_GAP / CONCURRENCY，两个脚本会一起生效（默认值本来就相同）。
-      - name: 抓取dsp平台、note平台与讨论数（并行）
+      - name: 抓取dsp平台、note平台、讨论数与影视榜热度（并行）
         continue-on-error: true
         env:
           PYTHONUNBUFFERED: '1'
@@ -245,17 +245,21 @@ jobs:
           # GitHub 的 run 默认是 `bash -e`：不关掉 errexit，dsp平台一失败就直接退出，
           # 后面 wait 等不到，note平台的日志和退出码都丢了。
           set +e
-          # 三路并行：dsp平台（几分钟）、note平台主采集（秒级）、note平台讨论数（App 网关，约 1 分钟）。
+          # 四路并行：dsp平台（几分钟）、note平台主采集（秒级）、note平台讨论数（App 网关，约 1 分钟）、
+          # 抖音影视榜剧集热度（实时榜小时级，单请求就返回全榜）。
           # 讨论数与主采集写不同文件，并行可把整轮压到 2 分钟内，避免免费分钟按 3 分钟计费。
           python note_monitor.py & XPID=$!
           echo "note平台 PID=$XPID"
           python note_topic_discuss.py $DISCUSS_ARGS & DPID=$!
           echo "讨论数 PID=$DPID"
+          python douyin_rank.py & RPID=$!
+          echo "影视榜热度 PID=$RPID"
           python monitor.py; DYRC=$?
           wait $XPID; XRC=$?
           wait $DPID; DRC=$?
-          echo "===== 并行结束：dsp平台 exit=$DYRC，note平台 exit=$XRC，讨论数 exit=$DRC ====="
-          [ $DYRC -eq 0 ] && [ $XRC -eq 0 ] && [ $DRC -eq 0 ] || exit 1
+          wait $RPID; RRC=$?
+          echo "===== 并行结束：dsp平台 exit=$DYRC，note平台 exit=$XRC，讨论数 exit=$DRC，影视榜 exit=$RRC ====="
+          [ $DYRC -eq 0 ] && [ $XRC -eq 0 ] && [ $DRC -eq 0 ] && [ $RRC -eq 0 ] || exit 1
 
       # 合并图（dsp平台 × note平台，每个分类一张，豆瓣发帖用）：
       # 只在北京时间 0 点那轮出图（--auto 判断，CHARTS=1 可强制），一天一张。
@@ -414,7 +418,7 @@ jobs:
           git checkout --orphan mirror-next
           git rm -rf . >/dev/null 2>&1 || true
           mkdir -p data archive
-          for f in topics.json xhs_topics.json history.json.gz xhs_history.json.gz \
+          for f in topics.json xhs_topics.json history.json.gz douyin_rank.json.gz xhs_history.json.gz \
                    xhs_topic_discuss.json.gz report.md xhs_report.md \
                    alert_state.json xhs_discuss_status.json week_archive.json \
                    douban_posts.json; do

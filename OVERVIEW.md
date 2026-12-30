@@ -61,6 +61,7 @@ frontend/src/
 | 文件 | 内容 |
 |---|---|
 | `history.json.gz` | 短视频侧每个主题的采样序列 |
+| `douyin_rank.json.gz` | 抖音影视榜·剧集实时榜热度，按主题 `ch_id` 存 `[时间, 热度, 名次, 来源, 榜单数据时间]`；由 `douyin_rank.py` 每小时抓 `api.amemv.com/web/api/ent/billboard/info/`（`chart_key=entertainment_teleplay_v2&billboard_type=2`），与 App「抖音影视榜 → 剧集」同一口径 |
 | 笔记侧采样文件 | 每个主题的时间序列 |
 | 讨论量轮次文件 | 每轮讨论数的快照 |
 | `archive/*_full.json.gz` | 全量归档（不参与页面读取） |

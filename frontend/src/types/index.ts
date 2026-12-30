@@ -12,6 +12,14 @@ export interface Snapshot {
   source?: number
 }
 
+/** 抖音影视榜·剧集实时榜热度点（value=热度原始值，rank=名次，activeAt=榜单数据时间） */
+export interface RankPoint {
+  ts: number
+  value: number
+  rank: number | null
+  activeAt: number | null
+}
+
 export interface DiscussPoint {
   ts: number
   value: number
@@ -55,6 +63,11 @@ export interface TopicRow {
   d7: number | null
   h1: number | null
   du1?: number | null
+  /** 抖音影视榜·剧集实时榜热度（原始整数）与名次 */
+  rankHot?: number | null
+  rankPos?: number | null
+  rankActiveAt?: number | null
+  rankTs?: number | null
   span1?: number | null
   span12?: number | null
   span7?: number | null
