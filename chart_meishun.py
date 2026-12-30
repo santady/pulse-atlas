@@ -9,7 +9,7 @@
   · 只填已完整结束的 2 小时时段；新时段的数据还没显示时，右上角时间戳显示本次
     更新图片的时间（即出图所在的北京时间整点），而不是让时间戳停在旧数据时刻。
 
-数据口径：dsp平台（抖音）话题页播放量（topics.json 中「美顺与长生」的 ch_id）。
+数据口径：抖音（dsp平台）话题页播放量 + 小红书话题浏览量，单元格按「抖音/小红书」显示。
 两小时边界按相邻快照线性插值取整点值，与美顺与长生其它分时图一致。
 """
 import argparse
@@ -29,6 +29,9 @@ HERE = Path(__file__).resolve().parent
 HIST = HERE / "history.json.gz"
 ARCHIVE = HERE / "archive" / "history_full.json.gz"
 TOPICS = HERE / "topics.json"
+XHS_HIST = HERE / "xhs_history.json.gz"
+XHS_ARCHIVE = HERE / "archive" / "xhs_history_full.json.gz"
+XHS_TOPICS = HERE / "xhs_topics.json"
 TITLE_FONT = HERE / "assets" / "fonts" / "NotoSerifSC-Black-Meishun.ttf"
 OUT_NAME = "week_美顺与长生.png"
 CST = timezone(timedelta(hours=8))
@@ -42,9 +45,9 @@ SLOT_LABELS = ["00-02", "02-04", "04-06", "06-08", "08-10", "10-12",
 SCALE = 2
 
 
-def load_history():
+def load_history(archive=ARCHIVE, hist=HIST):
     merged = {}
-    for path in (ARCHIVE, HIST):
+    for path in (archive, hist):
         if not path.exists():
             continue
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -66,6 +69,15 @@ def find_ch_id(name):
     raise SystemExit("topics.json 里没有主题：%s" % name)
 
 
+def find_xhs_page_id(name):
+    with open(XHS_TOPICS, "r", encoding="utf-8") as f:
+        topics = json.load(f)
+    for t in topics:
+        if str(t.get("name") or "").strip() == name:
+            return str(t.get("page_id"))
+    raise SystemExit("xhs_topics.json 里没有主题：%s" % name)
+
+
 class Curve:
     def __init__(self, pts):
         self.ts = [p[0] for p in pts]
@@ -85,33 +97,40 @@ class Curve:
         return v0 + (v1 - v0) * (t - t0).total_seconds() / span
 
 
-def build_table(latest_dt, pts, start_day, now_bjt):
-    latest_day = latest_dt.date()
+def build_table(latest_dt, dy_pts, xhs_latest_dt, xhs_pts, start_day, now_bjt):
+    latest_day = max(latest_dt.date(), xhs_latest_dt.date())
     last_day = max(latest_day, now_bjt.date())
     total_days = max((last_day - start_day).days + 1, 1)
     span_days = ((total_days + 6) // 7) * 7
     days = [start_day + timedelta(days=i) for i in range(span_days)]
-    curve = Curve(pts)
+    dy_curve = Curve(dy_pts)
+    xhs_curve = Curve(xhs_pts)
 
     grid, totals = {}, {}
     for day in days:
-        vals, tot, has = [], 0.0, False
+        vals, dy_tot, xhs_tot, has = [], 0.0, 0.0, False
         for idx in range(12):
             ws = datetime.combine(day, dtime(idx * 2, 0), tzinfo=CST)
             we = ws + timedelta(hours=2)
-            if we > latest_dt:
+            # 任一平台该时段尚未完整出数时，整格留空，避免两侧口径错位
+            if we > latest_dt or we > xhs_latest_dt:
                 vals.append(None)
                 continue
-            inc = max(curve.at(we) - curve.at(ws), 0.0)
-            vals.append(inc)
-            tot += inc
+            dy_inc = max(dy_curve.at(we) - dy_curve.at(ws), 0.0)
+            xhs_inc = max(xhs_curve.at(we) - xhs_curve.at(ws), 0.0)
+            vals.append((dy_inc, xhs_inc))
+            dy_tot += dy_inc
+            xhs_tot += xhs_inc
             has = True
         grid[day] = vals
-        totals[day] = tot if has else None
+        totals[day] = (dy_tot, xhs_tot) if has else None
 
     # 右上角时间戳：正常取数据覆盖到的整点；若定时出图时新 2 小时数据还没显示，
     # 用本次更新图片的时间（北京时间整点），避免时间戳停在旧时刻。
-    data_end_hour = latest_dt.replace(minute=0, second=0, microsecond=0)
+    data_end_hour = max(
+        latest_dt.replace(minute=0, second=0, microsecond=0),
+        xhs_latest_dt.replace(minute=0, second=0, microsecond=0),
+    )
     now_hour = now_bjt.replace(minute=0, second=0, microsecond=0)
     header_end = max(data_end_hour, now_hour)
     return days, grid, totals, header_end
@@ -148,9 +167,9 @@ def draw(days, grid, totals, header_end, start_day, out_path):
     f_header_cn = F(18 * SCALE, False)
     f_date = F(21 * SCALE, True)
     f_label = F(19 * SCALE, False)
-    f_value = F(23 * SCALE, True)
+    f_value = F(18 * SCALE, True)
     f_total_cn = F(20 * SCALE, True)
-    f_total = F(24 * SCALE, True)
+    f_total = F(16 * SCALE, True)
 
     L, R = 60, 940
     col_bounds = [60, 158, 270, 382, 493, 604, 716, 827, 940]
@@ -166,7 +185,7 @@ def draw(days, grid, totals, header_end, start_day, out_path):
     text(L, 188, "美顺与长生", f_title, anchor="ls")
     date_range = "%s 00:00 - %s" % (start_day.strftime("%m-%d"), header_end.strftime("%m-%d %H:00"))
     text(R, 100, date_range, f_range, anchor="rs")
-    text(R, 190, "单位：万", f_unit, fill=C_MUTED, anchor="rs")
+    text(R, 190, "单位：万（抖音/小红书）", f_unit, fill=C_MUTED, anchor="rs")
     rect(L, top_rule_top, R + 1, top_rule_top + 3)
 
     for bi, block_days in enumerate(blocks):
@@ -185,7 +204,7 @@ def draw(days, grid, totals, header_end, start_day, out_path):
                 val = grid[day][ri]
                 if val is None:
                     continue
-                text(date_cx[ci], baseline, str(round_int(val)), f_value, anchor="ms")
+                text(date_cx[ci], baseline, "%d/%d" % (round_int(val[0]), round_int(val[1])), f_value, anchor="ms")
             if ri < len(SLOT_LABELS) - 1:
                 y = hlt + (ri + 1) * row_h
                 rect(L, y, R + 1, y + 1, C_ROW_LINE)
@@ -196,7 +215,7 @@ def draw(days, grid, totals, header_end, start_day, out_path):
         for ci, day in enumerate(block_days):
             tot = totals[day]
             if tot is not None:
-                text(date_cx[ci], tot_base, str(round_int(tot)), f_total, anchor="ms")
+                text(date_cx[ci], tot_base, "%d/%d" % (round_int(tot[0]), round_int(tot[1])), f_total, anchor="ms")
         rect(L, tot_bottom, R + 1, tot_bottom + 2)
 
     im.save(out_path)
@@ -224,26 +243,38 @@ def main():
               % (now_bjt.hour, now_bjt.minute))
         return
 
-    hist = load_history()
+    hist = load_history(ARCHIVE, HIST)
     ch_id = find_ch_id(args.name)
     rows = hist.get(ch_id) or []
     if not rows:
-        print("美顺分时图：历史里没有 %s（%s）的数据" % (args.name, ch_id))
+        print("美顺分时图：历史里没有 %s（抖音 %s）的数据" % (args.name, ch_id))
         return
     pts = [(datetime.fromtimestamp(ts, CST), val) for ts, val in rows]
     latest_dt = pts[-1][0]
+
+    xhs_hist = load_history(XHS_ARCHIVE, XHS_HIST)
+    xhs_page_id = find_xhs_page_id(args.name)
+    xhs_rows = xhs_hist.get(xhs_page_id) or []
+    if not xhs_rows:
+        print("美顺分时图：历史里没有 %s（小红书 %s）的数据" % (args.name, xhs_page_id))
+        return
+    xhs_pts = [(datetime.fromtimestamp(ts, CST), val) for ts, val in xhs_rows]
+    xhs_latest_dt = xhs_pts[-1][0]
 
     mm, dd = map(int, args.from_day.split("-"))
     start_day = datetime(latest_dt.year, mm, dd).date()
     if start_day > latest_dt.date():
         start_day = datetime(latest_dt.year - 1, mm, dd).date()
 
-    days, grid, totals, header_end = build_table(latest_dt, pts, start_day, now_bjt)
+    days, grid, totals, header_end = build_table(
+        latest_dt, pts, xhs_latest_dt, xhs_pts, start_day, now_bjt
+    )
     out_path = Path(args.out) / OUT_NAME
     draw(days, grid, totals, header_end, start_day, out_path)
-    filled = sum(1 for day in days for v in grid[day] if isinstance(v, (int, float)))
-    print("已生成 %s（%d 天 × 2 小时表，%d 个有数据时段，数据至 %s，右上角至 %s）"
-          % (out_path, len(days), filled, latest_dt.strftime("%m-%d %H:%M"), header_end.strftime("%m-%d %H:00")))
+    filled = sum(1 for day in days for v in grid[day] if isinstance(v, tuple))
+    print("已生成 %s（%d 天 × 2 小时表，%d 个有数据时段，抖音至 %s、小红书至 %s，右上角至 %s）"
+          % (out_path, len(days), filled, latest_dt.strftime("%m-%d %H:%M"),
+             xhs_latest_dt.strftime("%m-%d %H:%M"), header_end.strftime("%m-%d %H:00")))
 
 
 if __name__ == "__main__":
