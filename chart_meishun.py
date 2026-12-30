@@ -360,7 +360,7 @@ def main():
         {"label": "抖音播放量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
         {"label": "小红书浏览量", "unit": "单位：万", "grid": xhs_grid, "totals": xhs_totals, "fmt": fmt_wan},
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
-        {"label": "抖音影视榜热度", "unit": "单位：万（绝对值）", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
+        {"label": "抖音影视榜热度", "unit": "单位：万", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
     ]
     img = render_table(dates, metrics, header_end, start_day)
     out_path = Path(args.out) / OUT_NAME
