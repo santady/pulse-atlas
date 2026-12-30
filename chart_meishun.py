@@ -205,7 +205,7 @@ def fmt_raw(v):
     return str(int(round(v)))
 
 
-def render_table(dates, metrics, header_end, start_day, heat_info=None):
+def render_table(dates, metrics, header_end, start_day):
     """方案 B：共表头紧凑版，2400px 宽、纯白底、日期列居中。"""
     base_w = 1300
     L, R = 32, 1268
@@ -237,13 +237,6 @@ def render_table(dates, metrics, header_end, start_day, heat_info=None):
     text(L, 94, "美顺与长生", f_title, anchor="ls")
     date_range = "%s 00:00 - %s" % (start_day.strftime("%m-%d"), header_end.strftime("%m-%d %H:00"))
     text(R, 36, date_range, f_range, anchor="rs")
-    if heat_info and heat_info.get("score") is not None:
-        heat_text = "抖音影视榜热度 %s" % format(int(heat_info["score"]), ",")
-        if heat_info.get("rank") is not None:
-            heat_text += " · TOP%s" % heat_info["rank"]
-        if heat_info.get("ts") is not None:
-            heat_text += "（%s）" % heat_info["ts"].strftime("%m-%d %H:%M")
-        text(R, 74, heat_text, f_unit, fill=C_MUTED, anchor="rs")
     rect(L, top_rule_top, R + 1, top_rule_top + 3)
 
     x0, x1 = L, R
@@ -338,7 +331,6 @@ def main():
         return
     rank_pts = [(datetime.fromtimestamp(ts, CST), score) for ts, score, _rank in rank_rows]
     rank_latest_dt = rank_pts[-1][0]
-    rank_latest = rank_rows[-1]
 
     mm, dd = map(int, args.from_day.split("-"))
     start_day = datetime(latest_dt.year, mm, dd).date()
@@ -370,9 +362,7 @@ def main():
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
         {"label": "抖音影视榜热度", "unit": "单位：万（绝对值）", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
     ]
-    heat_info = {"score": rank_latest[1], "rank": rank_latest[2],
-                 "ts": datetime.fromtimestamp(rank_latest[0], CST)}
-    img = render_table(dates, metrics, header_end, start_day, heat_info=heat_info)
+    img = render_table(dates, metrics, header_end, start_day)
     out_path = Path(args.out) / OUT_NAME
     img.save(out_path)
 
