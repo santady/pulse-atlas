@@ -26,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      backfill_rank_since:
+        description: '可选：补影视榜历史热度起点（北京时间，如 2026-12-28 00:00；留空不补）'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: pulse-atlas
@@ -210,6 +215,13 @@ jobs:
       # 短时异动（server.analyze 的 shorts）：脉冲命中、小单不命中、阈值分平台。
       - name: 短时异动自检
         run: python tools/selftest_anomaly_short.py
+
+      # 需要补历史热度时：按版本时间回补指定北京时间起的影视榜版本。
+      - name: 补历史影视榜热度（可选）
+        if: ${{ github.event.inputs.backfill_rank_since != '' }}
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python douyin_rank.py --backfill-since "${{ github.event.inputs.backfill_rank_since }}"
 
       # ---- 两个采集脚本**并行**跑（2026-11-09 用户定）----
       # dsp平台和note平台各写各的文件（history.json.gz / xhs_history.json.gz），

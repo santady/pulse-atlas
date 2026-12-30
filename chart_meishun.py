@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""《美顺与长生》抖音播放量 / 小红书浏览量 / 小红书讨论量 · 2 小时分时增长表。
+"""《美顺与长生》抖音播放量 / 小红书浏览量 / 小红书讨论量 / 抖音影视榜热度 · 2 小时分时增长表。
 
 用户 2026-12-30 定稿：方案 B（共表头紧凑版）
   · 2400px 宽、纯白底，顶部大标题用 76px 宋体，右上角显示数据日期范围；
-  · 三指标共用一个时段表头，分区展示：抖音播放量（万）、小红书浏览量（万）、
-    小红书讨论量（次）；
+  · 四指标共用一个时段表头，分区展示：抖音播放量（万）、小红书浏览量（万）、
+    小红书讨论量（次）、抖音影视榜热度（万，2 小时增量）；
   · 日期做行、12 个 2 小时时段做列，最右为当日合计；日期列水平居中；
   · 表头行上下两条横线贴紧日期/时段文字；数据字号 44px；
   · 从 12-28 开始，只展示已有数据的日期；每 2 小时更新一次（偶数北京整点）；
@@ -15,7 +15,9 @@
 数据口径：
   · 抖音播放量：抖音话题页播放量（history.json.gz / archive/history_full.json.gz）；
   · 小红书浏览量：小红书话题浏览量（xhs_history.json.gz / archive/xhs_history_full.json.gz）；
-  · 小红书讨论量：xhs_topic_discuss.json.gz 中的 discuss 字段（累计讨论量）。
+  · 小红书讨论量：xhs_topic_discuss.json.gz 中的 discuss 字段（累计讨论量）；
+  · 抖音影视榜热度：douyin_rank.json.gz / archive/douyin_rank_full.json.gz 中的
+    原始整数 score，按版本时间 active_time 对齐；表中显示 2 小时增量（万），可为负。
 两小时边界按相邻快照线性插值取整点值，与美顺与长生其它分时图一致。
 """
 import argparse
@@ -38,6 +40,8 @@ XHS_HIST = HERE / "xhs_history.json.gz"
 XHS_ARCHIVE = HERE / "archive" / "xhs_history_full.json.gz"
 XHS_TOPICS = HERE / "xhs_topics.json"
 XHS_DISCUSS = HERE / "xhs_topic_discuss.json.gz"
+RANK_HIST = HERE / "douyin_rank.json.gz"
+RANK_ARCHIVE = HERE / "archive" / "douyin_rank_full.json.gz"
 TITLE_FONT = HERE / "assets" / "fonts" / "NotoSerifSC-Black-Meishun.ttf"
 OUT_NAME = "week_美顺与长生.png"
 CST = timezone(timedelta(hours=8))
@@ -64,6 +68,26 @@ def load_history(archive=ARCHIVE, hist=HIST):
                 if len(row) > 1 and row[1] is not None:
                     target[int(row[0])] = int(row[1])
     return {k: sorted(v.items()) for k, v in merged.items()}
+
+
+def load_rank_history(ch_id, archive=RANK_ARCHIVE, hist=RANK_HIST):
+    """读取抖音影视榜热度：按版本时间 active_time 去重后的 (时间, score, rank)。"""
+    merged = {}
+    for path in (archive, hist):
+        if not path.exists():
+            continue
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        rows = data.get(str(ch_id)) or data.get(int(ch_id)) if str(ch_id).isdigit() else data.get(str(ch_id))
+        for row in rows or []:
+            if len(row) > 1 and row[1] is not None:
+                t = int(row[4]) if len(row) > 4 and row[4] else int(row[0])
+                rank = int(row[2]) if len(row) > 2 and row[2] is not None else None
+                merged[t] = (int(row[1]), rank)
+    return sorted((t, v[0], v[1]) for t, v in merged.items())
 
 
 def load_xhs_discuss(page_id):
@@ -129,7 +153,7 @@ class Curve:
         return v0 + (v1 - v0) * (t - t0).total_seconds() / span
 
 
-def build_grid(latest_dt, pts, days):
+def build_grid(latest_dt, pts, days, clamp_nonneg=True):
     curve = Curve(pts)
     grid, totals = {}, {}
     for day in days:
@@ -140,7 +164,9 @@ def build_grid(latest_dt, pts, days):
             if we > latest_dt:
                 vals.append(None)
                 continue
-            inc = max(curve.at(we) - curve.at(ws), 0.0)
+            inc = curve.at(we) - curve.at(ws)
+            if clamp_nonneg:
+                inc = max(inc, 0.0)
             vals.append(inc)
             tot += inc
             has = True
@@ -161,7 +187,7 @@ def fmt_raw(v):
     return str(int(round(v)))
 
 
-def render_table(dates, metrics, header_end, start_day):
+def render_table(dates, metrics, header_end, start_day, heat_info=None):
     """方案 B：共表头紧凑版，2400px 宽、纯白底、日期列居中。"""
     base_w = 1300
     L, R = 32, 1268
@@ -193,6 +219,13 @@ def render_table(dates, metrics, header_end, start_day):
     text(L, 94, "美顺与长生", f_title, anchor="ls")
     date_range = "%s 00:00 - %s" % (start_day.strftime("%m-%d"), header_end.strftime("%m-%d %H:00"))
     text(R, 36, date_range, f_range, anchor="rs")
+    if heat_info and heat_info.get("score") is not None:
+        heat_text = "抖音影视榜热度 %s" % format(int(heat_info["score"]), ",")
+        if heat_info.get("rank") is not None:
+            heat_text += " · TOP%s" % heat_info["rank"]
+        if heat_info.get("ts") is not None:
+            heat_text += "（%s）" % heat_info["ts"].strftime("%m-%d %H:%M")
+        text(R, 74, heat_text, f_unit, fill=C_MUTED, anchor="rs")
     rect(L, top_rule_top, R + 1, top_rule_top + 3)
 
     x0, x1 = L, R
@@ -281,16 +314,26 @@ def main():
     disc_pts = [(datetime.fromtimestamp(ts, CST), val) for ts, val in disc_rows]
     disc_latest_dt = disc_pts[-1][0]
 
+    rank_rows = load_rank_history(ch_id)
+    if not rank_rows:
+        print("美顺分时图：douyin_rank.json.gz 里没有 %s（抖音 %s）的影视榜热度数据" % (args.name, ch_id))
+        return
+    rank_pts = [(datetime.fromtimestamp(ts, CST), score) for ts, score, _rank in rank_rows]
+    rank_latest_dt = rank_pts[-1][0]
+    rank_latest = rank_rows[-1]
+
     mm, dd = map(int, args.from_day.split("-"))
     start_day = datetime(latest_dt.year, mm, dd).date()
     if start_day > latest_dt.date():
         start_day = datetime(latest_dt.year - 1, mm, dd).date()
 
-    latest_day = max(latest_dt.date(), xhs_latest_dt.date(), disc_latest_dt.date())
+    latest_day = max(latest_dt.date(), xhs_latest_dt.date(), disc_latest_dt.date(),
+                     rank_latest_dt.date())
     dates = [start_day + timedelta(days=i) for i in range(max((latest_day - start_day).days + 1, 1))]
     dy_grid, dy_totals = build_grid(latest_dt, pts, dates)
     xhs_grid, xhs_totals = build_grid(xhs_latest_dt, xhs_pts, dates)
     disc_grid, disc_totals = build_grid(disc_latest_dt, disc_pts, dates)
+    rank_grid, rank_totals = build_grid(rank_latest_dt, rank_pts, dates, clamp_nonneg=False)
 
     # 右上角时间戳：正常取数据覆盖到的整点；若定时出图时新 2 小时数据还没显示，
     # 用本次更新图片的时间（北京时间整点），避免时间戳停在旧时刻。
@@ -298,6 +341,7 @@ def main():
         latest_dt.replace(minute=0, second=0, microsecond=0),
         xhs_latest_dt.replace(minute=0, second=0, microsecond=0),
         disc_latest_dt.replace(minute=0, second=0, microsecond=0),
+        rank_latest_dt.replace(minute=0, second=0, microsecond=0),
     )
     now_hour = now_bjt.replace(minute=0, second=0, microsecond=0)
     header_end = max(data_end_hour, now_hour)
@@ -306,19 +350,24 @@ def main():
         {"label": "抖音播放量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
         {"label": "小红书浏览量", "unit": "单位：万", "grid": xhs_grid, "totals": xhs_totals, "fmt": fmt_wan},
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
+        {"label": "抖音影视榜热度", "unit": "单位：万", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
     ]
-    img = render_table(dates, metrics, header_end, start_day)
+    heat_info = {"score": rank_latest[1], "rank": rank_latest[2],
+                 "ts": datetime.fromtimestamp(rank_latest[0], CST)}
+    img = render_table(dates, metrics, header_end, start_day, heat_info=heat_info)
     out_path = Path(args.out) / OUT_NAME
     img.save(out_path)
 
     filled_dy = sum(1 for day in dates for v in dy_grid[day] if v is not None)
     filled_xhs = sum(1 for day in dates for v in xhs_grid[day] if v is not None)
     filled_disc = sum(1 for day in dates for v in disc_grid[day] if v is not None)
-    print("已生成 %s（%d 天 × 12 时段，共表头三分区：抖音播放、小红书浏览、小红书讨论；"
-          "有效时段 抖音 %d / 小红书 %d / 讨论 %d，数据至 抖音 %s、小红书 %s、讨论 %s，右上角至 %s）"
-          % (out_path, len(dates), filled_dy, filled_xhs, filled_disc,
+    filled_rank = sum(1 for day in dates for v in rank_grid[day] if v is not None)
+    print("已生成 %s（%d 天 × 12 时段，共表头四分区：抖音播放、小红书浏览、小红书讨论、影视榜热度；"
+          "有效时段 抖音 %d / 小红书 %d / 讨论 %d / 热度 %d，数据至 抖音 %s、小红书 %s、讨论 %s、热度 %s，右上角至 %s）"
+          % (out_path, len(dates), filled_dy, filled_xhs, filled_disc, filled_rank,
              latest_dt.strftime("%m-%d %H:%M"), xhs_latest_dt.strftime("%m-%d %H:%M"),
-             disc_latest_dt.strftime("%m-%d %H:%M"), header_end.strftime("%m-%d %H:00")))
+             disc_latest_dt.strftime("%m-%d %H:%M"), rank_latest_dt.strftime("%m-%d %H:%M"),
+             header_end.strftime("%m-%d %H:00")))
 
 
 if __name__ == "__main__":
