@@ -18,7 +18,7 @@
   · 小红书讨论量：xhs_topic_discuss.json.gz 中的 discuss 字段（累计讨论量）；
   · 抖音影视榜热度：douyin_rank.json.gz / archive/douyin_rank_full.json.gz 中的
     原始整数 score，按版本时间 active_time 对齐；表中显示各 2 小时时段末的绝对值（万），
-    不做当日合计；若时段末版本未发布，先用该时段内最新已发布值（如 23 点），后续修正。
+    不做当日合计；若时段末版本未发布，则仅在区间内已有新整点（如 23 点）时先显示该值，否则留空，后续修正。
 两小时边界按相邻快照线性插值取整点值，与美顺与长生其它分时图一致。
 """
 import argparse
@@ -177,7 +177,7 @@ def build_grid(latest_dt, pts, days, clamp_nonneg=True):
 
 
 def build_abs_grid(latest_dt, pts, days):
-    """2 小时时段末的绝对热度；未到时段末时先用该时段内最新已发布值，后续自动修正。"""
+    """2 小时时段末的绝对热度；未到时段末时仅在区间内已有新整点（如 23 点）才先显示，否则留空。"""
     curve = Curve(pts)
     grid, totals = {}, {}
     for day in days:
@@ -190,10 +190,12 @@ def build_abs_grid(latest_dt, pts, days):
                 continue
             if we <= latest_dt:
                 vals.append(curve.at(we))
-            else:
-                # 该时段已经开始但结束时刻版本还没出：先用区间内最新已发布值（如 23 点），
-                # 等 24 点版本出来后下一轮出图自动修正。
+            elif latest_dt > ws:
+                # 该时段尚未结束：只有区间内已有新整点（如 23 点）才显示，否则留空；
+                # 等 24 点版本出来后下一轮出图自动修正为 24 点值。
                 vals.append(curve.at(latest_dt))
+            else:
+                vals.append(None)
         grid[day] = vals
         totals[day] = None
     return grid, totals
