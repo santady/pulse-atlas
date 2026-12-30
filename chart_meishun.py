@@ -163,13 +163,13 @@ def fmt_raw(v):
 
 def render_table(dates, metrics, header_end, start_day):
     """方案 B：共表头紧凑版，2400px 宽、纯白底、日期列居中。"""
-    base_w = 1200
-    L, R = 32, 1168
+    base_w = 1300
+    L, R = 32, 1268
     top_rule_top = 112
     header_baseline = 137
     header_line_top = 149
-    sec_h = 38
-    row_h = 34
+    sec_h = 39
+    row_h = 36
     base_h = header_line_top + 2 + len(metrics) * (sec_h + len(dates) * row_h) + 16
 
     im = Image.new("RGB", (base_w * SCALE, base_h * SCALE), C_BG)
