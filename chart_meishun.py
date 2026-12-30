@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""《美顺与长生》抖音播放量 / 小红书浏览量 / 小红书讨论量 / 抖音影视榜热度 · 2 小时分时增长表。
+"""《美顺与长生》抖音播放量 / 抖音热度 / 小红书浏览量 / 小红书讨论量 · 2 小时分时增长表。
 
 用户 2026-12-30 定稿：方案 B（共表头紧凑版）
   · 2400px 宽、纯白底，顶部大标题用 76px 宋体，右上角显示数据日期范围；
-  · 四指标共用一个时段表头，分区展示：抖音播放量（万）、小红书浏览量（万）、
-    小红书讨论量（次）、抖音影视榜热度（万，2 小时增量）；
+  · 四指标共用一个时段表头，分区展示：抖音播放量（万）、抖音热度（万）、
+    小红书浏览量（万）、小红书讨论量（次）；
   · 日期做行、12 个 2 小时时段做列，最右为当日合计；日期列水平居中；
   · 表头行上下两条横线贴紧日期/时段文字；数据字号 44px；
   · 从 12-28 开始，只展示已有数据的日期；每 2 小时更新一次（偶数北京整点）；
@@ -364,9 +364,9 @@ def main():
 
     metrics = [
         {"label": "抖音播放量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
+        {"label": "抖音热度", "unit": "单位：万", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
         {"label": "小红书浏览量", "unit": "单位：万", "grid": xhs_grid, "totals": xhs_totals, "fmt": fmt_wan},
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
-        {"label": "抖音影视榜热度", "unit": "单位：万", "grid": rank_grid, "totals": rank_totals, "fmt": fmt_wan},
     ]
     img = render_table(dates, metrics, header_end, start_day)
     out_path = Path(args.out) / OUT_NAME
@@ -376,7 +376,7 @@ def main():
     filled_xhs = sum(1 for day in dates for v in xhs_grid[day] if v is not None)
     filled_disc = sum(1 for day in dates for v in disc_grid[day] if v is not None)
     filled_rank = sum(1 for day in dates for v in rank_grid[day] if v is not None)
-    print("已生成 %s（%d 天 × 12 时段，共表头四分区：抖音播放、小红书浏览、小红书讨论、影视榜热度绝对值；"
+    print("已生成 %s（%d 天 × 12 时段，共表头四分区：抖音播放、抖音热度、小红书浏览、小红书讨论；"
           "有效时段 抖音 %d / 小红书 %d / 讨论 %d / 热度 %d，数据至 抖音 %s、小红书 %s、讨论 %s、热度 %s，右上角至 %s）"
           % (out_path, len(dates), filled_dy, filled_xhs, filled_disc, filled_rank,
              latest_dt.strftime("%m-%d %H:%M"), xhs_latest_dt.strftime("%m-%d %H:%M"),
