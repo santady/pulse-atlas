@@ -1019,14 +1019,14 @@ function onKeydown(event: KeyboardEvent): void {
 }
 .legend-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
 .legend-head .trend-legend { margin: 0; flex: 1 1 auto; min-width: 0; }
-.axis-unit { flex: none; margin-left: auto; padding: 2px 8px; border-radius: 5px; background: var(--surface-soft, #f2f4f7); color: var(--trend-ink); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.axis-unit { flex: none; margin-left: auto; padding: 2px 8px; border-radius: 5px; background: var(--surface-soft, #f2f4f7); color: var(--trend-ink); font-size: 11px; font-weight: 500; letter-spacing: .02em; white-space: nowrap; }
 .trend-legend { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 0 0 8px; padding: 0; list-style: none; }
 .trend-legend li { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 12px; }
 .legend-sample { flex: 0 0 18px; height: 0; border-top: 2px solid currentColor; border-radius: 2px; }
 .legend-sample.dashed { border-top-style: dashed; }
 .legend-sample.bar { width: 10px; height: 8px; border: 0; border-radius: 2px; background: currentColor; }
-.legend-name { white-space: nowrap; color: var(--trend-ink); }
-.legend-platform, .axis-badge { flex: none; padding: 2px 7px; border-radius: 5px; background: var(--surface-soft, #f2f4f7); color: var(--trend-muted); font-size: 10px; line-height: 1.4; }
+.legend-name { white-space: nowrap; color: var(--trend-ink); font-weight: 500; letter-spacing: .01em; }
+.legend-platform, .axis-badge { flex: none; padding: 2px 7px; border-radius: 5px; background: var(--surface-soft, #f2f4f7); color: var(--trend-muted); font-size: 10px; font-weight: 500; line-height: 1.4; letter-spacing: .02em; }
 /* 平台角标自带灰底，要和下一项系列名的横线色块拉开，否则看起来像连在一起 */
 .legend-platform { margin: 0 5px 0 2px; }
 .axis-badge { background: #eff4ff; color: #175cd3; }
@@ -1036,8 +1036,8 @@ function onKeydown(event: KeyboardEvent): void {
 .grid line { stroke: var(--trend-grid); stroke-width: 1; opacity: .9; stroke-dasharray: 3 5; }
 .grid line.baseline { stroke: var(--line-strong, #d0d5dd); stroke-dasharray: none; opacity: .95; }
 .grid line.zero { stroke: #98a2b3; stroke-dasharray: none; opacity: .55; }
-.axis-labels { fill: var(--trend-muted); font-size: 12px; }
-.axis-labels .axis-name { fill: var(--trend-ink); font-size: 12px; font-weight: 600; }
+.axis-labels { fill: var(--trend-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.axis-labels .axis-name { fill: var(--trend-ink); font-size: 12px; font-weight: 600; letter-spacing: .03em; }
 .series { transition: opacity 160ms ease; }
 .series:not(.active) { opacity: 0.9; }
 .series-area { pointer-events: none; }
@@ -1045,8 +1045,16 @@ function onKeydown(event: KeyboardEvent): void {
 .series-line { stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .series-point { stroke: var(--trend-surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .series-bar { opacity: 0.88; }
-.bar-label { fill: var(--trend-ink); font-size: 11px; font-weight: 600; opacity: 0.85; pointer-events: none; }
-.series-tag { fill: currentColor; font-size: 11px; font-weight: 700; pointer-events: none; }
+.bar-label { fill: var(--trend-ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.85; pointer-events: none; }
+.series-tag {
+  fill: currentColor;
+  font-family: "Noto Sans SC UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .gap-band { pointer-events: none; }
 .brush-rect { fill: rgba(37, 99, 235, .10); stroke: #2563eb; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .annotation-line { stroke: var(--trend-muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; }
@@ -1089,7 +1097,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 .tooltip-time { margin-bottom: 7px; color: var(--trend-muted); font-size: 11px; line-height: 1.4; letter-spacing: .01em; }
 .tooltip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; margin-top: 5px; font-size: 13px; }
-.tooltip-name { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tooltip-name { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; font-weight: 500; letter-spacing: .01em; text-overflow: ellipsis; white-space: nowrap; }
 .tooltip-name i { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px rgb(16 24 40 / 6%); }
 .tooltip-row strong { color: var(--trend-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
