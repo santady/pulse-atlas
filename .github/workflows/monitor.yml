@@ -281,6 +281,14 @@ jobs:
         continue-on-error: true
         run: python chart_week.py --name 两京十五日 --from 11-20 --two-weeks --even-only
 
+      # 美顺与长生抖音播放量分时图（2026-12-30 用户定）：从 12-28 起 7 天一块，
+      # 每 2 小时更新（外部 cron 每小时触发，--even-only 只在北京偶数整点出图）；
+      # 新 2 小时时段的抖音数据还没显示时，右上角时间戳显示本次更新图片的时间。
+      - name: 生成分时图（美顺与长生）
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python chart_meishun.py --name 美顺与长生 --from 12-28 --even-only
+
       # ---- 数据新鲜度巡检（2026-11-09） ----
       # 抓「跑成功了但数据没进来」的静默故障：Actions 没被触发、提交被 merge 冲突放弃、
       # Gitee 镜像失败……这些前两步都发现不了。最新快照滞后 >3 小时（≈3 轮）就告警，
