@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""《美顺与长生》抖音浏览量 / 小红书浏览量 / 小红书讨论量 · 2 小时分时增长表。
+"""《美顺与长生》抖音播放量 / 小红书浏览量 / 小红书讨论量 · 2 小时分时增长表。
 
 用户 2026-12-30 定稿：方案 B（共表头紧凑版）
   · 2400px 宽、纯白底，顶部大标题用 76px 宋体，右上角显示数据日期范围；
-  · 三指标共用一个时段表头，分区展示：抖音浏览量（万）、小红书浏览量（万）、
+  · 三指标共用一个时段表头，分区展示：抖音播放量（万）、小红书浏览量（万）、
     小红书讨论量（次）；
   · 日期做行、12 个 2 小时时段做列，最右为当日合计；日期列水平居中；
   · 表头行上下两条横线贴紧日期/时段文字；数据字号 44px；
@@ -13,7 +13,7 @@
     更新图片的北京时间整点。
 
 数据口径：
-  · 抖音浏览量：抖音话题页播放量（history.json.gz / archive/history_full.json.gz）；
+  · 抖音播放量：抖音话题页播放量（history.json.gz / archive/history_full.json.gz）；
   · 小红书浏览量：小红书话题浏览量（xhs_history.json.gz / archive/xhs_history_full.json.gz）；
   · 小红书讨论量：xhs_topic_discuss.json.gz 中的 discuss 字段（累计讨论量）。
 两小时边界按相邻快照线性插值取整点值，与美顺与长生其它分时图一致。
@@ -303,7 +303,7 @@ def main():
     header_end = max(data_end_hour, now_hour)
 
     metrics = [
-        {"label": "抖音浏览量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
+        {"label": "抖音播放量", "unit": "单位：万", "grid": dy_grid, "totals": dy_totals, "fmt": fmt_wan},
         {"label": "小红书浏览量", "unit": "单位：万", "grid": xhs_grid, "totals": xhs_totals, "fmt": fmt_wan},
         {"label": "小红书讨论量", "unit": "单位：次", "grid": disc_grid, "totals": disc_totals, "fmt": fmt_raw},
     ]
@@ -314,7 +314,7 @@ def main():
     filled_dy = sum(1 for day in dates for v in dy_grid[day] if v is not None)
     filled_xhs = sum(1 for day in dates for v in xhs_grid[day] if v is not None)
     filled_disc = sum(1 for day in dates for v in disc_grid[day] if v is not None)
-    print("已生成 %s（%d 天 × 12 时段，共表头三分区：抖音浏览、小红书浏览、小红书讨论；"
+    print("已生成 %s（%d 天 × 12 时段，共表头三分区：抖音播放、小红书浏览、小红书讨论；"
           "有效时段 抖音 %d / 小红书 %d / 讨论 %d，数据至 抖音 %s、小红书 %s、讨论 %s，右上角至 %s）"
           % (out_path, len(dates), filled_dy, filled_xhs, filled_disc,
              latest_dt.strftime("%m-%d %H:%M"), xhs_latest_dt.strftime("%m-%d %H:%M"),
