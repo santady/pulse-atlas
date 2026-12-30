@@ -329,3 +329,55 @@ describe('TrendChart 折线标识', () => {
     expect(tags).toEqual(['12-12'])
   })
 })
+
+describe('TrendChart 折线视觉', () => {
+  it('实线系列绘制闭合的渐变面积，虚线和次轴系列不填充', async () => {
+    const host = mountChart([
+      { id: 'main', name: '今天', platform: 'dy', color: '#2563eb', points: [{ ts: 0, value: 10 }, { ts: 3600, value: 20 }, { ts: 7200, value: 16 }] },
+      { id: 'yesterday', name: '昨天', platform: 'dy', color: '#d92d20', dashed: true, points: [{ ts: 0, value: 5 }, { ts: 3600, value: 15 }, { ts: 7200, value: 12 }] },
+      { id: 'topic', name: '对照', platform: 'xhs', color: '#7f56d9', points: [{ ts: 0, value: 8 }, { ts: 3600, value: 12 }, { ts: 7200, value: 14 }] },
+      { id: 'secondary', name: '次轴', platform: 'dy', color: '#c98628', secondary: true, dashed: true, points: [{ ts: 0, value: 3 }, { ts: 3600, value: 6 }, { ts: 7200, value: 4 }] },
+    ], 'line')
+    await nextTick()
+    const areas = [...host.querySelectorAll<SVGPathElement>('.series-area')]
+    expect(areas).toHaveLength(2)
+    for (const area of areas) {
+      expect(area.getAttribute('d')).toMatch(/Z$/)
+      expect(area.getAttribute('fill')).toMatch(/^url\(#.+\)$/)
+    }
+    const groups = [...host.querySelectorAll('g.series')]
+    expect(groups[0].querySelector('.series-area')).not.toBeNull()
+    expect(groups[1].querySelector('.series-area')).toBeNull()
+    expect(groups[2].querySelector('.series-area')).not.toBeNull()
+    expect(groups[3].querySelector('.series-area')).toBeNull()
+    const gradients = [...host.querySelectorAll('linearGradient')]
+    expect(gradients).toHaveLength(4)
+    expect(gradients[0].querySelector('stop')?.getAttribute('stop-opacity')).toBe('0.26')
+    // 面积只出现在折线模式，柱状图不铺面积
+    mounted?.unmount()
+    document.body.innerHTML = ''
+    const barHost = mountChart(signedSeries, 'bar')
+    await nextTick()
+    expect(barHost.querySelectorAll('.series-area')).toHaveLength(0)
+    expect(barHost.querySelectorAll('linearGradient')).toHaveLength(0)
+  })
+
+  it('网格只保留横向虚线，底部基线单独强调', async () => {
+    const host = mountChart(signedSeries, 'line')
+    await nextTick()
+    const lines = [...host.querySelectorAll<SVGLineElement>('.grid line')]
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.every(line => line.getAttribute('y1') === line.getAttribute('y2'))).toBe(true)
+    expect(host.querySelector('.grid line.baseline')).not.toBeNull()
+  })
+
+  it('悬停折线时显示竖向柔光底带与高亮外圈', async () => {
+    const host = mountChart(signedSeries, 'line')
+    await nextTick()
+    const svg = host.querySelector<SVGSVGElement>('.trend-svg')!
+    hoverChart(svg, 400)
+    await nextTick()
+    expect(host.querySelector('.crosshair-band')).not.toBeNull()
+    expect(host.querySelectorAll('.crosshair-halo').length).toBeGreaterThan(0)
+  })
+})

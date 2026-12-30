@@ -275,6 +275,10 @@ const WIDTH = 800
 const HALF_DAY = 12 * 60 * 60
 const palette = ['var(--trend-amber, #c98628)', 'var(--trend-coral, #d66b57)', 'var(--trend-teal, #247c73)', 'var(--trend-gold, #aa7430)']
 const instructionId = useId()
+// SVG defs 的 id 统一净化：useId 在不同版本可能带冒号等字符，url(#id) 在导出图片时解析不稳
+const defsPrefix = `tc${String(instructionId).replace(/[^a-zA-Z0-9_-]/g, '')}`
+const areaGradientId = (index: number): string => `${defsPrefix}-area-${index}`
+const gapPatternId = `${defsPrefix}-gap`
 const svgRef = ref<SVGSVGElement | null>(null)
 const active = ref<PointSelection | null>(null)
 const pinned = ref(false)
@@ -493,6 +497,20 @@ const tooltipStyle = computed<{ left?: string; right?: string }>(() => {
   if (pct > 50) return { right: `min(calc(${(100 - pct).toFixed(2)}% + ${gap}px), calc(100% - var(--tip-width) - 0.5rem))` }
   return { left: `min(calc(${pct.toFixed(2)}% + ${gap}px), calc(100% - var(--tip-width) - 0.5rem))` }
 })
+// 悬停时的竖向柔光带：只做很轻的底色提示，不抢曲线和数据点的焦点
+const crosshairBand = computed<{ x: number; y: number; width: number; height: number } | null>(() => {
+  if (!active.value || props.mode !== 'line') return null
+  const half = Math.min(20, plotWidth.value / 2)
+  const left = marginLeft.value
+  const right = WIDTH - marginRight.value
+  const cx = xForTs(active.value.ts)
+  return {
+    x: Math.max(left, Math.min(right - half * 2, cx - half)),
+    y: marginTop.value,
+    width: half * 2,
+    height: plotHeight.value,
+  }
+})
 const activeSummary = computed(() => {
   if (!active.value) return ''
   const values = tooltipRows.value.map(({ series: item, point }) => `${item.tagLabel || item.name} ${formatNumber(point.value, 0, props.valueUnit)}${props.valueSuffix}`).join('，')
@@ -566,6 +584,28 @@ function linePath(item: DisplaySeries): string {
     x: xForTs(point.ts),
     y: yForValue(point.value, item.secondary),
   })))
+}
+// 曲线下方的柔和渐变面积：主线最明显，同图叠加的其它实线更轻；虚线（对照日）与次轴
+// 系列不填充，避免多线对比时糊成一片（参考现代趋势图常见做法：轻填充 + 顶边实线）
+function showsArea(item: DisplaySeries): boolean {
+  return props.mode === 'line' && !item.dashed && !item.secondary && item.points.length > 1
+}
+function areaTopOpacity(item: DisplaySeries): number {
+  return item.id === 'main' ? 0.26 : 0.14
+}
+function areaPath(item: DisplaySeries): string {
+  if (!showsArea(item)) return ''
+  const points = item.points.map((point) => ({
+    x: xForTs(point.ts),
+    y: yForValue(point.value, item.secondary),
+  }))
+  const domain = domains.value.primary
+  // 面积贴到零基线；全为正/全为负的图贴到纵轴下界（即绘图区底部）
+  const zero = domain.min <= 0 && domain.max >= 0 ? 0 : domain.min
+  const baseline = yForValue(zero, false).toFixed(2)
+  const first = points[0]
+  const last = points[points.length - 1]
+  return `${smoothPath(points)} L${last.x.toFixed(2)},${baseline} L${first.x.toFixed(2)},${baseline} Z`
 }
 // 同一横坐标上的取值：允许半档偏差。折线最常见差几分钟（对照日按钟点回填），
 // 柱状差一整个桶就说明那天缺数据，不该拿隔壁桶顶替
@@ -805,6 +845,25 @@ function onKeydown(event: KeyboardEvent): void {
           <clipPath :id="`${instructionId}-plot`">
             <rect :x="marginLeft" :y="marginTop" :width="plotWidth" :height="plotHeight" rx="6" />
           </clipPath>
+          <pattern :id="gapPatternId" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="8" height="8" fill="rgba(148,163,184,.08)" />
+            <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(148,163,184,.34)" stroke-width="1.5" />
+          </pattern>
+          <template v-if="mode === 'line'">
+            <linearGradient
+              v-for="(item, index) in series"
+              :key="`area-${item.id}`"
+              :id="areaGradientId(index)"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop offset="0%" :style="{ stopColor: item.color }" :stop-opacity="areaTopOpacity(item)" />
+              <stop offset="62%" :style="{ stopColor: item.color }" stop-opacity="0.05" />
+              <stop offset="100%" :style="{ stopColor: item.color }" stop-opacity="0" />
+            </linearGradient>
+          </template>
         </defs>
 
         <g v-if="!hasData" class="empty-state" role="status">
@@ -816,8 +875,18 @@ function onKeydown(event: KeyboardEvent): void {
 
         <template v-else>
           <g class="grid" aria-hidden="true">
-            <line v-for="tick in domains.primary.ticks" :key="`p-${tick}`" :x1="marginLeft" :x2="WIDTH - marginRight" :y1="yForValue(tick, false)" :y2="yForValue(tick, false)" />
-            <line v-for="ts in xTicks" :key="`x-${ts}`" :y1="marginTop" :y2="plotBottom" :x1="xForTs(ts)" :x2="xForTs(ts)" />
+            <line
+              v-for="tick in domains.primary.ticks"
+              :key="`p-${tick}`"
+              :class="{
+                baseline: tick === domains.primary.ticks[0],
+                zero: tick === 0 && domains.primary.ticks[0] !== 0,
+              }"
+              :x1="marginLeft"
+              :x2="WIDTH - marginRight"
+              :y1="yForValue(tick, false)"
+              :y2="yForValue(tick, false)"
+            />
           </g>
           <!-- 缺采时段：灰底斜纹带，明确告诉读者这里没有采到，而不是增量为 0 -->
           <g v-if="gapBands.length" class="gap-bands" aria-hidden="true">
@@ -829,6 +898,7 @@ function onKeydown(event: KeyboardEvent): void {
               :width="Math.max(2, xForTs(band.to) - xForTs(band.from))"
               :height="plotHeight"
               class="gap-band"
+              :fill="`url(#${gapPatternId})`"
             />
           </g>
           <g class="axis-labels" aria-hidden="true">
@@ -853,9 +923,13 @@ function onKeydown(event: KeyboardEvent): void {
           </g>
 
           <g :clip-path="`url(#${instructionId}-plot)`" aria-hidden="true">
+            <rect v-if="crosshairBand" class="crosshair-band" v-bind="crosshairBand" rx="6" />
             <g v-for="(item, index) in series" :key="item.id" :style="{ color: item.color, opacity: seriesOpacity(item.id) }" :class="['series', { active: active?.seriesId === item.id }]">
               <!-- 平时不画线上的数据点，只保留悬停时的高亮点（2026-12-11 用户要求去掉白点） -->
               <template v-if="mode === 'line'">
+                <!-- 曲线下柔和渐变面积 + 同色柔光底线，让趋势更有体量感；虚线/次轴不铺面积 -->
+                <path v-if="areaPath(item)" class="series-area" :d="areaPath(item)" :fill="`url(#${areaGradientId(index)})`" />
+                <path v-if="!item.dashed && !item.secondary && item.points.length > 1" class="series-halo" :d="linePath(item)" fill="none" stroke="currentColor" stroke-width="7" opacity="0.08" />
                 <path v-if="item.points.length > 1" class="series-line" :d="linePath(item)" :stroke-dasharray="item.dashed ? '7 6' : undefined" fill="none" stroke="currentColor" />
                 <template v-for="point in visiblePoints(item)" :key="point.ts">
                   <circle v-if="point.ts === active?.ts && markerShape(index) === 'circle'" class="series-point" :cx="xForTs(point.ts)" :cy="yForValue(point.value, item.secondary)" :r="5" fill="currentColor" />
@@ -871,17 +945,23 @@ function onKeydown(event: KeyboardEvent): void {
             <g v-if="active" class="crosshair" aria-hidden="true">
               <line class="crosshair-line" :x1="xForTs(active.ts)" :x2="xForTs(active.ts)" :y1="marginTop" :y2="plotBottom" />
               <line v-if="mode === 'line'" class="crosshair-line horizontal" :x1="marginLeft" :x2="WIDTH - marginRight" :y1="yForValue(active.value, activeIsSecondary)" :y2="yForValue(active.value, activeIsSecondary)" />
-              <!-- 悬停时每一层都打点，别只标被选中的那条线 -->
+              <!-- 悬停时每一层都打点（外圈柔光 + 白描边圆心），别只标被选中的那条线 -->
               <template v-if="mode === 'line'">
-                <circle
-                  v-for="row in tooltipRows"
-                  :key="row.series.id"
-                  :cx="xForTs(row.point.ts)"
-                  :cy="yForValue(row.point.value, row.series.secondary)"
-                  r="4"
-                  :style="{ color: row.series.color }"
-                  fill="currentColor"
-                />
+                <g v-for="row in tooltipRows" :key="row.series.id" :style="{ color: row.series.color }">
+                  <circle
+                    class="crosshair-halo"
+                    :cx="xForTs(row.point.ts)"
+                    :cy="yForValue(row.point.value, row.series.secondary)"
+                    r="10"
+                    fill="currentColor"
+                  />
+                  <circle
+                    :cx="xForTs(row.point.ts)"
+                    :cy="yForValue(row.point.value, row.series.secondary)"
+                    r="4.5"
+                    fill="currentColor"
+                  />
+                </g>
               </template>
             </g>
             <!-- 拖选时间段：松手后把区间抛给页面，页面转成日期范围 -->
@@ -953,17 +1033,21 @@ function onKeydown(event: KeyboardEvent): void {
 .chart-stage { position: relative; width: 100%; overflow: hidden; border: 0; border-radius: 8px; background: var(--trend-surface); }
 .trend-svg { display: block; width: 100%; height: auto; overflow: visible; outline: none; touch-action: pan-y; }
 .trend-svg:focus-visible { box-shadow: inset 0 0 0 2px var(--trend-teal); border-radius: 13px; }
-.grid line { stroke: var(--trend-grid); stroke-width: 1; opacity: .8; }
+.grid line { stroke: var(--trend-grid); stroke-width: 1; opacity: .9; stroke-dasharray: 3 5; }
+.grid line.baseline { stroke: var(--line-strong, #d0d5dd); stroke-dasharray: none; opacity: .95; }
+.grid line.zero { stroke: #98a2b3; stroke-dasharray: none; opacity: .55; }
 .axis-labels { fill: var(--trend-muted); font-size: 12px; }
 .axis-labels .axis-name { fill: var(--trend-ink); font-size: 12px; font-weight: 600; }
 .series { transition: opacity 160ms ease; }
 .series:not(.active) { opacity: 0.9; }
+.series-area { pointer-events: none; }
+.series-halo { pointer-events: none; }
 .series-line { stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .series-point { stroke: var(--trend-surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .series-bar { opacity: 0.88; }
 .bar-label { fill: var(--trend-ink); font-size: 11px; font-weight: 600; opacity: 0.85; pointer-events: none; }
 .series-tag { fill: currentColor; font-size: 11px; font-weight: 700; pointer-events: none; }
-.gap-band { fill: rgba(148, 163, 184, .16); }
+.gap-band { pointer-events: none; }
 .brush-rect { fill: rgba(37, 99, 235, .10); stroke: #2563eb; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .annotation-line { stroke: var(--trend-muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; }
 .annotation-dot { fill: var(--trend-ink); }
@@ -974,9 +1058,11 @@ function onKeydown(event: KeyboardEvent): void {
 .tooltip-diff { margin-left: 6px; font-size: 10px; color: var(--trend-muted); font-variant-numeric: tabular-nums; }
 .series.active .series-bar { opacity: 1; }
 .crosshair { pointer-events: none; }
-.crosshair-line { stroke: var(--trend-ink); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.55; vector-effect: non-scaling-stroke; }
-.crosshair-line.horizontal { opacity: 0.25; }
+.crosshair-band { fill: var(--trend-ink); opacity: .035; pointer-events: none; }
+.crosshair-line { stroke: var(--trend-ink); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.45; vector-effect: non-scaling-stroke; }
+.crosshair-line.horizontal { opacity: 0.2; }
 .crosshair circle { stroke: var(--trend-surface); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.crosshair .crosshair-halo { stroke: none; opacity: .16; }
 .short-state rect { fill: #f7ead2; }
 .short-state text { fill: #89591d; font-size: 11px; }
 .empty-state circle { fill: none; stroke: var(--trend-teal); stroke-width: 1.5; stroke-dasharray: 3 4; }
@@ -991,19 +1077,20 @@ function onKeydown(event: KeyboardEvent): void {
   width: var(--tip-width);
   max-height: calc(100% - 1rem);
   overflow: auto;
-  padding: 9px 10px;
-  border: 1px solid var(--trend-grid);
-  border-radius: 7px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--trend-ink) 8%, var(--trend-grid));
+  border-radius: 10px;
   background: var(--trend-surface);
-  background: color-mix(in srgb, var(--trend-surface) 96%, transparent);
-  box-shadow: 0 4px 16px rgb(23 63 59 / 10%);
+  background: color-mix(in srgb, var(--trend-surface) 94%, transparent);
+  box-shadow: 0 12px 32px -10px rgb(16 24 40 / 22%), 0 2px 6px rgb(16 24 40 / 5%);
+  backdrop-filter: blur(8px);
   pointer-events: none;
   transform: translateY(-50%);
 }
-.tooltip-time { margin-bottom: 6px; color: var(--trend-muted); font-size: 12px; line-height: 1.4; }
-.tooltip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; }
-.tooltip-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tooltip-name i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.tooltip-time { margin-bottom: 7px; color: var(--trend-muted); font-size: 11px; line-height: 1.4; letter-spacing: .01em; }
+.tooltip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; margin-top: 5px; font-size: 13px; }
+.tooltip-name { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tooltip-name i { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px rgb(16 24 40 / 6%); }
 .tooltip-row strong { color: var(--trend-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 520px) {

@@ -71,19 +71,25 @@ export async function downloadSvgAsPng(
   style.textContent = `
     :root { --trend-surface:#ffffff; --trend-ink:#173330; --trend-muted:#77847d; --trend-grid:#ddded2; --trend-amber:#d79a43; --trend-coral:#cf6b58; --trend-teal:#2f8378; --trend-gold:#aa7430; }
     text { font-family: "Noto Sans SC UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
-    .grid line { stroke:#ddded2; stroke-width:1; stroke-dasharray:3 6; opacity:.75; }
+    .grid line { stroke:#ddded2; stroke-width:1; stroke-dasharray:3 5; opacity:.9; }
+    .grid line.baseline { stroke:#cbd5e1; stroke-dasharray:none; opacity:.95; }
+    .grid line.zero { stroke:#98a2b3; stroke-dasharray:none; opacity:.55; }
     .axis-labels { fill:#77847d; font-size:11px; }
     .axis-labels .axis-name { fill:#173330; font-size:11px; font-weight:600; }
     .series { opacity:.9; }
     .series-line { stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
+    .series-area { pointer-events:none; }
+    .series-halo { pointer-events:none; }
     /* 线尾标签用曲线自己的颜色（用户 2026-12-12 定）：颜色来自元素的 inline style，fill 要跟着 currentColor 走；
        标签不带白色描边底（用户同日要求背景透明），靠排版避让保证不压线 */
     .series-tag { fill:currentColor; font-size:${tagFontPx}px; font-weight:700; }
     .series-point { stroke:#ffffff; stroke-width:1.5; }
     .series-bar { opacity:.88; }
-    .crosshair-line { stroke:#173330; stroke-width:1; stroke-dasharray:4 4; opacity:.55; }
-    .crosshair-line.horizontal { opacity:.25; }
+    .crosshair-band { fill:#173330; opacity:.035; pointer-events:none; }
+    .crosshair-line { stroke:#173330; stroke-width:1; stroke-dasharray:4 4; opacity:.45; }
+    .crosshair-line.horizontal { opacity:.2; }
     .crosshair circle { stroke:#ffffff; stroke-width:2; }
+    .crosshair .crosshair-halo { stroke:none; opacity:.16; }
     .short-state rect { fill:#f7ead2; }
     .short-state text { fill:#89591d; font-size:11px; }
     .empty-state text { fill:#173330; font-size:15px; font-weight:600; }
